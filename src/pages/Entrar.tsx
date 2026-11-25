@@ -4,8 +4,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ShieldCheck } from 'lucide-react'
-import pb from '@/lib/pocketbase/client'
-import { entrar, mensagemDeErro, primeiroAcesso, useSessao } from '@/lib/auth'
+import { ehPrimeiroAcesso, entrar, mensagemDeErro, primeiroAcesso, useSessao } from '@/lib/auth'
 
 export default function Entrar() {
   const usuario = useSessao()
@@ -24,13 +23,9 @@ export default function Entrar() {
   // descobre se é a primeira vez: uma leitura pública estreita do backend
   useEffect(() => {
     let vivo = true
-    pb.send('/backend/v1/bhc-primeiro-acesso', { method: 'GET' })
-      .then((r) => {
-        if (vivo) setPrimeiro(!!r?.primeiro)
-      })
-      .catch(() => {
-        if (vivo) setPrimeiro(false)
-      })
+    ehPrimeiroAcesso().then((v) => {
+      if (vivo) setPrimeiro(v)
+    })
     return () => {
       vivo = false
     }

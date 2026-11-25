@@ -2,15 +2,15 @@
    Também sabe pedir uma sincronização nova ao N8N — e só relê depois que ela
    terminou, para não mostrar número velho como se fosse novo.
 
-   AO VIVO — por que a inscrição é em bhc_sync_log e não em bhc_tarefas:
-   a ingestão grava as tarefas com SQL cru (INSERT ... ON CONFLICT), e escrita
-   por SQL cru NÃO emite evento de realtime do PocketBase. Já o registro da
-   coleta em bhc_sync_log é gravado por $app.save, que emite. Então o log é o
-   sinal confiável de "chegou dado novo". A inscrição em bhc_tarefas fica
-   ligada também: se a coleta passar a gravar por API no futuro, ela pega. */
+   TEMPO REAL: assina bhc_tarefas e bhc_sync_log. O evento do Bitrix chega ao
+   banco em segundos pelo N8N; sem assinatura a tela só mudava recarregando.
+   A assinatura é limitada por uma janela de 4 s: um lote de sincronização grava
+   centenas de linhas e sem isso a tela recarregaria centenas de vezes. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { carregarDados, Dados, estadoDoCanal, sincronizarPeloN8n, Canal } from '@/lib/bi'
 import { useRealtime } from '@/hooks/use-realtime'
+
+const JANELA_RECARGA_MS = 4000
 
 export function useDados() {
   const [dados, setDados] = useState<Dados | null>(null)
@@ -21,16 +21,16 @@ export function useDados() {
   const [ultimaSync, setUltimaSync] = useState<string | null>(null)
   const [canal, setCanal] = useState<Canal | null>(null)
   const [aoVivo, setAoVivo] = useState(false)
-  /* Incrementa a cada evento de realtime. Serve de gatilho para a leitura
-     agrupada: durante uma ingestão chegam muitos eventos e não faz sentido
-     reler a base a cada um. */
-  const [sinalAoVivo, setSinalAoVivo] = useState(0)
+  const [ultimoAviso, setUltimoAviso] = useState<string | null>(null)
   const vivo = useRef(true)
+  const trava = useRef<number | null>(null)
+  const pendente = useRef(false)
 
   useEffect(() => {
     vivo.current = true
     return () => {
       vivo.current = false
+      if (trava.current) window.clearTimeout(trava.current)
     }
   }, [])
 
@@ -50,39 +50,44 @@ export function useDados() {
     }
   }, [])
 
-  /* Leitura silenciosa: usada pela atualização ao vivo, para não trocar a tela
-     por um esqueleto a cada evento. Se falhar, mantém o dado anterior — mas
-     registra o erro, para a tela não fingir que está ao vivo. */
-  const relerSilencioso = useCallback(async () => {
-    try {
-      const d = await carregarDados()
-      if (!vivo.current) return
-      setDados(d)
-      setLidoEm(new Date())
-      setErro(null)
-    } catch (err: any) {
-      if (!vivo.current) return
-      setErro(err?.message || 'Não foi possível ler os dados do painel.')
+  /* Recarga agendada: muitas notificações seguidas viram uma só leitura. */
+  const recarregarEmBreve = useCallback(() => {
+    if (trava.current) {
+      pendente.current = true
+      return
     }
-  }, [])
+    recarregar()
+    trava.current = window.setTimeout(() => {
+      trava.current = null
+      if (pendente.current) {
+        pendente.current = false
+        recarregarEmBreve()
+      }
+    }, JANELA_RECARGA_MS)
+  }, [recarregar])
 
-  const contarEvento = useCallback(() => setSinalAoVivo((n) => n + 1), [])
-  const marcarConectado = useCallback((ok: boolean) => {
-    if (vivo.current) setAoVivo(ok)
-  }, [])
+  // as duas coleções que mudam quando o Bitrix muda
+  useRealtime(
+    'bhc_tarefas',
+    () => {
+      if (!vivo.current) return
+      setAoVivo(true)
+      setUltimoAviso('Uma tarefa mudou no Bitrix24.')
+      recarregarEmBreve()
+    },
+    true,
+  )
 
-  useRealtime('bhc_sync_log', contarEvento, true, marcarConectado)
-  useRealtime('bhc_tarefas', contarEvento, true)
-
-  /* Agrupa os eventos: espera 700 ms de silêncio antes de reler, para uma
-     ingestão de centenas de linhas virar uma leitura só. */
-  useEffect(() => {
-    if (!sinalAoVivo) return
-    const t = window.setTimeout(() => {
-      relerSilencioso()
-    }, 700)
-    return () => window.clearTimeout(t)
-  }, [sinalAoVivo, relerSilencioso])
+  useRealtime(
+    'bhc_sync_log',
+    () => {
+      if (!vivo.current) return
+      setAoVivo(true)
+      setUltimoAviso('Nova coleta recebida.')
+      recarregarEmBreve()
+    },
+    true,
+  )
 
   /* Sincronizar = pedir ao N8N que leia o Bitrix agora.
      Não chama o assistente e não usa credencial no navegador. */
@@ -129,5 +134,6 @@ export function useDados() {
     canal,
     conferirCanal,
     aoVivo,
+    ultimoAviso,
   }
 }

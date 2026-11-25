@@ -1,7 +1,7 @@
 /* Painel: a leitura de 30 segundos do gestor. Número grande, de quando ele é, e o que fazer hoje. */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, AlertTriangle, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, AlertTriangle, RefreshCw, Upload } from 'lucide-react'
 import {
   Area,
   AreaChart,
@@ -17,7 +17,6 @@ import {
   coletadoEm,
   dataHora,
   diasVencido,
-  dispararSync,
   linkBitrix,
   numero,
   ordenarPorCriticidade,
@@ -45,7 +44,6 @@ function Esqueleto() {
 export default function Painel() {
   const { dados, erro, carregando, recarregar } = useDados()
   const [atualizando, setAtualizando] = useState(false)
-  const [avisoAtualizacao, setAvisoAtualizacao] = useState<string | null>(null)
 
   const agora = Date.now()
   const resumo = useMemo(() => resumir(dados?.tarefas || [], agora), [dados, agora])
@@ -137,11 +135,9 @@ export default function Painel() {
     return itens.slice(0, 5)
   }, [dados, agora, resumo])
 
-  async function sincronizar() {
+  // não existe coleta automática dentro deste app: o botão só relê o painel
+  async function reler() {
     setAtualizando(true)
-    setAvisoAtualizacao(null)
-    const r = await dispararSync()
-    setAvisoAtualizacao(r.mensagem)
     await recarregar()
     setAtualizando(false)
   }
@@ -173,12 +169,6 @@ export default function Painel() {
           titulo="Ainda não há tarefa nenhuma no painel"
           explicacao="O banco está vazio: falta a primeira coleta das filas do Bitrix24. Sem ela, todo número aqui seria zero — e zero não é informação. Peça a coleta ou envie o arquivo das tarefas."
         />
-      ) : null}
-
-      {avisoAtualizacao ? (
-        <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
-          {avisoAtualizacao}
-        </div>
       ) : null}
 
       {/* linha 1: os cinco números que respondem "como estamos" */}
@@ -363,15 +353,24 @@ export default function Painel() {
           quando={quando ? dataHora(quando) : null}
           className="lg:col-span-3"
           acao={
-            <button
-              type="button"
-              onClick={sincronizar}
-              disabled={atualizando}
-              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-slate-50 disabled:opacity-60"
-            >
-              <RefreshCw className={atualizando ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
-              Atualizar
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={reler}
+                disabled={atualizando}
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-slate-50 disabled:opacity-60"
+              >
+                <RefreshCw className={atualizando ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
+                Reler
+              </button>
+              <Link
+                to="/enviar"
+                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium hover:bg-slate-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Enviar
+              </Link>
+            </div>
           }
         >
           {atencao.length === 0 ? (

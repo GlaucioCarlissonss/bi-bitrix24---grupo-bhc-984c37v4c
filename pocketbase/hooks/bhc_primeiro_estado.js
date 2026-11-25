@@ -1,4 +1,4 @@
-// Estado do painel na porta de entrada: existe alguma conta ou esta e a primeira vez?
+// Estado da porta de entrada: existe alguma conta ou esta e a primeira vez?
 // Devolve apenas um booleano — nao expoe e-mail nem contagem de usuarios.
 routerAdd('GET', '/backend/v1/bhc-primeiro-acesso', (e) => {
   try {

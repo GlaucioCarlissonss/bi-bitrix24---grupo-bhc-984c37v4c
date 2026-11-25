@@ -380,16 +380,12 @@ export function coletadoEm(tarefas: Tarefa[], logs: LogSync[], projetos: Projeto
   return texto
 }
 
-export async function dispararSync(): Promise<{ ok: boolean; mensagem: string }> {
-  try {
-    const r = await pb.send('/backend/v1/bhc-sync', { method: 'POST' })
-    return { ok: !!r?.ok, mensagem: r?.mensagem || 'Sincronização concluída.' }
-  } catch (err: any) {
-    const msg =
-      err?.response?.mensagem ||
-      err?.response?.message ||
-      err?.message ||
-      'Não foi possível sincronizar agora.'
-    return { ok: false, mensagem: String(msg) }
+/* A leitura do Bitrix24 NÃO acontece dentro do app: o dado chega empurrado
+   (arquivo em /enviar, ou ingestão por token). "Atualizar" aqui só relê o que
+   já está no painel — e diz de quando é, em vez de fingir uma coleta nova. */
+export function avisoDeAtualizacao(coletado: string | null): string {
+  if (!coletado) {
+    return 'Nenhuma coleta registrada ainda. Envie o arquivo das tarefas para o painel começar a mostrar números.'
   }
+  return `Você está vendo a coleta de ${dataHora(coletado)}. Para trazer dado novo, envie o arquivo atualizado.`
 }

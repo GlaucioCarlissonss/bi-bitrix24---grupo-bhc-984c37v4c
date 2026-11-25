@@ -106,8 +106,11 @@ export default function Equipe() {
                 <td className="px-2 py-2 text-sm font-medium">
                   <span className="inline-flex items-center gap-1.5">
                     {c.nome}
-                    {c.id === maior.id && c.abertas > 1 ? (
-                      <Etiqueta tom="vermelho">maior fila</Etiqueta>
+                    {c.id === maior.id &&
+                    c.abertas > 1 &&
+                    concentracao !== null &&
+                    concentracao >= 40 ? (
+                      <Etiqueta tom="ambar">concentra a fila</Etiqueta>
                     ) : null}
                   </span>
                 </td>

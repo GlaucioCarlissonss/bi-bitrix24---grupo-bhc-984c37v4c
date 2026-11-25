@@ -8,9 +8,13 @@
 // evento com uma tarefa gravava "1 aberta, 0 fechada" como retrato do dia e, como
 // o snapshot e unico por (data, projeto), destruia o numero bom. Agora ele e
 // sempre recalculado a partir da tabela inteira — ver hooks/lib/bhc_comum.js.
-const comum = require(`${__hooks}/lib/bhc_comum.js`)
-
+//
+// ARMADILHA DO JSVM: o callback roda em outro pool de VM, entao NADA declarado
+// fora dele e visivel (nem require, nem const). O require tem de ser feito
+// DENTRO do callback — foi o QA de integracao que pegou isso.
 routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
+  const comum = require(`${__hooks}/lib/bhc_comum.js`)
+
   var esperado = $secrets.get('BHC_INGEST_TOKEN') || ''
   var recebido = ''
   try {

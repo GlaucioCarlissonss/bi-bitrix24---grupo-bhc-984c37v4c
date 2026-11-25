@@ -369,7 +369,10 @@ export default function Tv() {
             style={{ fontSize: 'clamp(0.85rem, 1.1vw, 1.35rem)' }}
           >
             coleta de {horaMin(dados?.coletado_em)} · {atualizadoEm}
-            {aoVivo ? ' · ao vivo' : ''}
+            {/* "ao vivo" só enquanto houver leitura recente. Selo de tempo real
+                numa tela que parou de ler é a mesma mentira da TV travada com
+                cara de estável — e o selo é o primeiro lugar onde ela apareceria. */}
+            {aoVivo && !travada ? ' · ao vivo' : ''}
           </div>
         </div>
       </header>

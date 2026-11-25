@@ -1,13 +1,15 @@
-// Primeiro acesso ao painel: cria a conta de administrador enquanto nao existe NENHUMA conta.
-// Depois da primeira conta esta rota se fecha sozinha — nao e cadastro publico.
+// Primeiro acesso ao painel: cria a conta de administrador enquanto NAO EXISTE ADMINISTRADOR.
+// Depois do primeiro administrador a rota se fecha sozinha — nao e cadastro publico.
 // Caminho proprio para nao colidir com a rota de estado (GET /backend/v1/bhc-estado).
 routerAdd('POST', '/backend/v1/bhc-admin-inicial', (e) => {
   try {
-    var existentes = $app.findRecordsByFilter('users', '', '', 1, 0, {})
-    if (existentes.length > 0) {
+    // condicao por ESTADO (nao por id, nao por contagem total): banco vazio ou so contas
+    // de consulta continuam permitindo o bootstrap; com um admin, fecha.
+    var admins = $app.findRecordsByFilter('users', 'admin = true', '', 1, 0, {})
+    if (admins.length > 0) {
       return e.json(409, {
         ok: false,
-        mensagem: 'O painel ja tem conta. Use "Entrar" com o seu e-mail.',
+        mensagem: 'O painel ja tem administrador. Use "Entrar" com o seu e-mail.',
       })
     }
 

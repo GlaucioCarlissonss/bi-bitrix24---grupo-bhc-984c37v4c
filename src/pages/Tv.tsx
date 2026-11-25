@@ -295,19 +295,6 @@ export default function Tv() {
     }
   }, [chaveEfetiva])
 
-  /* O selo "Criado com o Skip" é um elemento FIXO da plataforma no canto
-     inferior direito. Numa TV de parede ele é ruído e, medido em 1366x768,
-     chegava a encostar na última linha do card de risco (98x2 px de área
-     comum). Some enquanto esta tela está montada — e volta ao sair, porque a
-     tela de TV não pode alterar as outras páginas do painel. */
-  useEffect(() => {
-    const selos = Array.from(
-      document.querySelectorAll<HTMLElement>('.skip-badge, [id="skip-badge"]'),
-    )
-    selos.forEach((s) => (s.style.display = 'none'))
-    return () => selos.forEach((s) => (s.style.display = ''))
-  }, [])
-
   // relógio de 1 s: move "lido há Ns", a hora da parede e o frescor do dado
   useEffect(() => {
     let t: number
@@ -443,7 +430,15 @@ export default function Tv() {
         </div>
       </header>
 
-      <main className="flex min-h-0 flex-1 flex-col gap-[0.9vh] px-[1.2vw] pb-[1vh]">
+      {/* pb extra: o selo fixo "Criado com o Skip" ocupa o canto inferior direito
+          (medido: 36 px de altura). A faixa dele fica reservada em vez de
+          escondida — atribuição da plataforma não se apaga, e conteúdo embaixo
+          de selo é exatamente o tipo de sobreposição que este layout não pode
+          ter. Em 1366x768 ele encostava 2 px na última linha do card de risco. */}
+      <main
+        className="flex min-h-0 flex-1 flex-col gap-[0.9vh] px-[1.2vw]"
+        style={{ paddingBottom: 'calc(1vh + 2.6rem)' }}
+      >
         {/* vazio honesto: zero número é diferente de "ainda não coletamos" */}
         {dados?.vazio ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">

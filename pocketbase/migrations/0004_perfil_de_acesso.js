@@ -5,8 +5,10 @@ migrate(
   (app) => {
     const users = app.findCollectionByNameOrId('users')
 
+    // Campo adicionado em colecao existente exige o construtor tipado:
+    // um objeto literal aqui estoura "could not convert [object Object] to core.Field".
     if (!users.fields.getByName('admin')) {
-      users.fields.add({ name: 'admin', type: 'bool' })
+      users.fields.add(new BoolField({ name: 'admin' }))
     }
 
     // leitura somente do proprio registro; escrita do proprio registro,

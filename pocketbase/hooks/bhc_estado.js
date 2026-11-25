@@ -1,6 +1,6 @@
 // Estado da porta de entrada: existe alguma conta ou esta e a primeira vez?
 // Devolve apenas um booleano — nao expoe e-mail nem contagem de usuarios.
-routerAdd('GET', '/backend/v1/bhc-primeiro-acesso', (e) => {
+routerAdd('GET', '/backend/v1/bhc-estado', (e) => {
   try {
     var existentes = $app.findRecordsByFilter('users', '', '', 1, 0, {})
     return e.json(200, { ok: true, primeiro: existentes.length === 0 })

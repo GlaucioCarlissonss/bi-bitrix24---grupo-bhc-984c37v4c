@@ -174,10 +174,36 @@ export async function carregarDados(): Promise<Dados> {
   }
 }
 
+/* ---------- link para a tarefa no Bitrix ----------
+   O endereço NÃO leva o id do responsável: a rota certa é
+   /company/personal/user/0/tasks/task/view/<id>/, que o portal resolve pelo
+   próprio login de quem clicou. Usar o id do responsável mandaria abrir a
+   tarefa "na conta de outra pessoa" e podia cair em acesso negado. */
+export function linkBitrixTarefa(portal: string, idBitrix: number | string): string | null {
+  const p = (portal || '').trim().replace(/\/+$/, '')
+  if (!p) return null
+  const base = /^https?:\/\//i.test(p) ? p : 'https://' + p
+  return `${base}/company/personal/user/0/tasks/task/view/${idBitrix}/`
+}
+
+/* Compatibilidade: assinatura antiga recebia a tarefa inteira. */
 export function linkBitrix(portal: string, tarefa: Tarefa): string | null {
-  if (!portal) return null
-  const p = /^https?:\/\//.test(portal) ? portal : 'https://' + portal
-  return `${p}/company/personal/user/${tarefa.responsavel_id}/tasks/task/view/${tarefa.id_bitrix}/`
+  return linkBitrixTarefa(portal, tarefa.id_bitrix)
+}
+
+/* Deep link do aplicativo desktop (protocolo bx://).
+   FATO CONFERIDO na documentação oficial: o bx:// existe e o desktop o registra,
+   mas o único formato documentado é o de contexto de chatbot
+   (bx://v2/{portal}/botContext/dialogId/{id}/context/{json}).
+   NÃO existe formato documentado para abrir uma tarefa. Por isso o painel não
+   inventa um: mostra "Abrir no app" apenas se o formato for confirmado em teste.
+   Enquanto não for, o link https abre no navegador e o desktop, se instalado,
+   costuma interceptar a própria URL do portal. */
+export const DEEP_LINK_TAREFA_CONFIRMADO = false
+
+export function deepLinkTarefa(_portal: string, _idBitrix: number | string): string | null {
+  if (!DEEP_LINK_TAREFA_CONFIRMADO) return null
+  return null
 }
 
 /* ---------- cálculos ---------- */
@@ -380,12 +406,47 @@ export function coletadoEm(tarefas: Tarefa[], logs: LogSync[], projetos: Projeto
   return texto
 }
 
-/* A leitura do Bitrix24 NÃO acontece dentro do app: o dado chega empurrado
-   (arquivo em /enviar, ou ingestão por token). "Atualizar" aqui só relê o que
-   já está no painel — e diz de quando é, em vez de fingir uma coleta nova. */
+/* A leitura do Bitrix24 NÃO acontece dentro do app: quem lê é o N8N, que já tem
+   a credencial. "Atualizar" aqui dispara o workflow do N8N — não gasta crédito
+   do assistente e não precisa da minha execução. */
 export function avisoDeAtualizacao(coletado: string | null): string {
   if (!coletado) {
-    return 'Nenhuma coleta registrada ainda. Envie o arquivo das tarefas para o painel começar a mostrar números.'
+    return 'Nenhuma coleta registrada ainda. Clique em Atualizar para buscar as filas no Bitrix24.'
   }
-  return `Você está vendo a coleta de ${dataHora(coletado)}. Para trazer dado novo, envie o arquivo atualizado.`
+  return `Você está vendo a coleta de ${dataHora(coletado)}. Clique em Atualizar para buscar o estado de agora.`
+}
+
+/* ---------- canal de atualização (N8N) ---------- */
+
+export type Canal = { ok: boolean; n8n: boolean; bitrix: boolean; mensagem: string }
+
+/* Pede ao backend que pergunte ao N8N. O navegador não fala com o N8N direto:
+   assim o token e a URL ficam no servidor, não no bundle do app. */
+export async function estadoDoCanal(): Promise<Canal | null> {
+  try {
+    const r = await pb.send('/backend/v1/bhc-canaltempo', { method: 'GET' })
+    return r as Canal
+  } catch {
+    return null
+  }
+}
+
+export type ResultadoSync = {
+  ok: boolean
+  tarefas: number
+  responsaveis: number
+  snapshots: number
+  ignoradas: number
+  mensagem: string
+  duracao_seg: number
+}
+
+/* Dispara a sincronização pelo N8N. Sem o webhook configurado a rota responde
+   503 e a tela diz a verdade em vez de fingir que atualizou. */
+export async function sincronizarPeloN8n(): Promise<ResultadoSync> {
+  const r = await pb.send('/backend/v1/bhc-sincronizar', { method: 'POST', body: {} })
+  if (!r?.ok) {
+    throw new Error(r?.mensagem || 'A sincronização não completou.')
+  }
+  return r as ResultadoSync
 }

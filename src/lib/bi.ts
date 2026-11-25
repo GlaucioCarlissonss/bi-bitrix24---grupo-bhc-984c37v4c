@@ -1,11 +1,14 @@
-/* Camada de dados e cálculos do painel de BI do Bitrix24 (Grupo BHC).
-   Tudo é calculado a partir das tarefas sincronizadas; a série histórica vem de bhc_snapshots. */
+/* Camada de leitura do BI: tipos das coleções, busca paginada, cálculos e formatação.
+   Toda data exibida na tela sai daqui — o número e a hora da coleta andam juntos. */
 import pb from '@/lib/pocketbase/client'
+
+const TZ = 'America/Sao_Paulo'
 
 export type Projeto = {
   id: string
   group_id: number
   nome: string
+  ativo: boolean
   tarefas_total: number
   abertas: number
   ultima_sync: string
@@ -62,7 +65,7 @@ export type Snapshot = {
   reabertas: number
 }
 
-export type SyncLog = {
+export type LogSync = {
   id: string
   iniciado_em: string
   terminado_em: string
@@ -74,289 +77,319 @@ export type SyncLog = {
   gatilho: string
 }
 
-/** PocketBase devolve "YYYY-MM-DD HH:mm:ss.sssZ" — troca o espaço por T antes de parsear. */
-export function paraData(valor: string | null | undefined): Date | null {
-  if (!valor) return null
-  const d = new Date(valor.replace(' ', 'T'))
-  return isNaN(d.getTime()) ? null : d
+export type Config = {
+  id: string
+  bitrix_portal: string
 }
 
-export function diasDesde(valor: string | null | undefined): number | null {
-  const d = paraData(valor)
-  if (!d) return null
-  return Math.floor((Date.now() - d.getTime()) / 86400000)
+/* ---------- data e hora ---------- */
+
+function msDe(iso?: string | null): number | null {
+  if (!iso) return null
+  const t = new Date(String(iso).replace(' ', 'T')).getTime()
+  return isNaN(t) ? null : t
 }
 
-export function fmtData(valor: string | null | undefined): string {
-  const d = paraData(valor)
-  if (!d) return '—'
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })
-}
-
-export function fmtDataHora(valor: string | null | undefined): string {
-  const d = paraData(valor)
-  if (!d) return '—'
-  return d.toLocaleString('pt-BR', {
+export function dataHora(iso?: string | null): string {
+  const t = msDe(iso)
+  if (t === null) return '—'
+  return new Date(t).toLocaleString('pt-BR', {
     day: '2-digit',
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: TZ,
   })
 }
 
-export function mediana(nums: number[]): number | null {
+export function diaMes(iso?: string | null): string {
+  const t = msDe(iso)
+  if (t === null) return '—'
+  return new Date(t).toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: TZ,
+  })
+}
+
+export function diaMesAno(iso?: string | null): string {
+  const t = msDe(iso)
+  if (t === null) return '—'
+  return new Date(t).toLocaleDateString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: TZ,
+  })
+}
+
+export function diasEntre(iso?: string | null, agora = Date.now()): number | null {
+  const t = msDe(iso)
+  if (t === null) return null
+  return Math.floor((agora - t) / 86400000)
+}
+
+/* ---------- leitura ---------- */
+
+async function todasAsPaginas<T>(colecao: string, filtro?: string): Promise<T[]> {
+  const saida: T[] = []
+  let pagina = 1
+  for (;;) {
+    const r = await pb.collection(colecao).getList<T>(pagina, 200, {
+      filter: filtro,
+      requestKey: null,
+    })
+    saida.push(...r.items)
+    if (pagina >= r.totalPages) break
+    pagina++
+  }
+  return saida
+}
+
+export type Dados = {
+  projetos: Projeto[]
+  tarefas: Tarefa[]
+  series: Snapshot[]
+  logs: LogSync[]
+  portal: string
+}
+
+export async function carregarDados(): Promise<Dados> {
+  const [projetos, tarefas, series, logs, configs] = await Promise.all([
+    todasAsPaginas<Projeto>('bhc_projetos'),
+    todasAsPaginas<Tarefa>('bhc_tarefas'),
+    todasAsPaginas<Snapshot>('bhc_snapshots'),
+    pb
+      .collection('bhc_sync_log')
+      .getList<LogSync>(1, 10, { sort: '-iniciado_em', requestKey: null }),
+    todasAsPaginas<Config>('bhc_config').catch(() => [] as Config[]),
+  ])
+  const portal = (configs[0]?.bitrix_portal || '').trim().replace(/\/+$/, '')
+  return {
+    projetos: projetos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    tarefas,
+    series,
+    logs: logs.items,
+    portal,
+  }
+}
+
+export function linkBitrix(portal: string, tarefa: Tarefa): string | null {
+  if (!portal) return null
+  const p = /^https?:\/\//.test(portal) ? portal : 'https://' + portal
+  return `${p}/company/personal/user/${tarefa.responsavel_id}/tasks/task/view/${tarefa.id_bitrix}/`
+}
+
+/* ---------- cálculos ---------- */
+
+export type Carga = {
+  id: number
+  nome: string
+  abertas: number
+  vencidas: number
+  acima90: number
+  semPrazo: number
+  fechadas30: number
+  idadeMediana: number | null
+  total: number
+}
+
+export type Resumo = {
+  abertas: number
+  vencidas: number
+  semPrazo: number
+  acima90: number
+  emDia: number
+  aderencia: number | null
+  aderenciaBase: number
+  leadMediano: number | null
+  leadBase: number
+  fechadas: number
+  fechadas30: number
+  reabertas: number
+  idadeMediana: number | null
+}
+
+function mediana(nums: number[]): number | null {
   if (!nums.length) return null
-  const a = [...nums].sort((x, y) => x - y)
+  const a = nums.slice().sort((x, y) => x - y)
   const m = Math.floor(a.length / 2)
   return a.length % 2 === 1 ? a[m] : (a[m - 1] + a[m]) / 2
 }
 
-export function pct(parte: number, total: number): number | null {
-  if (!total) return null
-  return Math.round((parte / total) * 1000) / 10
-}
-
-export const STATUS_ROTULO: Record<number, string> = {
-  1: 'Nova',
-  2: 'Pendente',
-  3: 'Em andamento',
-  4: 'Quase concluída',
-  5: 'Concluída',
-  6: 'Adiada',
-  7: 'Recusada',
-}
-
-export const PERIODOS = [
-  { valor: '30', nome: 'Últimos 30 dias' },
-  { valor: '90', nome: 'Últimos 90 dias' },
-  { valor: '180', nome: 'Últimos 180 dias' },
-  { valor: '365', nome: 'Últimos 12 meses' },
-  { valor: '0', nome: 'Tudo (desde o início)' },
-]
-
-export type Filtros = {
-  projeto: string
-  responsavel: string
-  periodo: string
-}
-
-export type Indicadores = {
-  abertas: number
-  wip: number
-  criadasPeriodo: number
-  fechadasPeriodo: number
-  throughputSemana: number
-  backlogDelta: number
-  leadTimeMediano: number | null
-  aderencia: number | null
-  aderenciaBase: number
-  aging: { faixa: string; qtd: number }[]
-  agingMedio: number | null
-  semPrazo: number
-  semDescricaoPct: number | null
-  concentracaoPct: number | null
-  maiorResponsavel: string
-  maiorResponsavelQtd: number
-  paradas30: number
-  reabertas: number
-  vencidas: number
-  totalTarefas: number
-  fechadasTotal: number
-}
-
-export function filtrarTarefas(tarefas: Tarefa[], filtros: Filtros): Tarefa[] {
-  const limite =
-    filtros.periodo === '0' ? null : new Date(Date.now() - Number(filtros.periodo) * 86400000)
-  return tarefas.filter((t) => {
-    if (filtros.projeto !== 'todos' && String(t.projeto_group_id) !== filtros.projeto) return false
-    if (filtros.responsavel !== 'todos' && String(t.responsavel_id) !== filtros.responsavel)
-      return false
-    if (limite) {
-      // o período recorta as CONCLUÍDAS (quando saíram).
-      // As abertas são retrato de agora: filtrá-las por data de criação esconderia
-      // justamente as tarefas velhas, que são as de risco.
-      if (t.aberta) return true
-      const fechada = paraData(t.fechada_em)
-      if (!fechada || fechada < limite) return false
-    }
-    return true
-  })
-}
-
-export function calcular(tarefas: Tarefa[]): Indicadores {
-  const abertasList = tarefas.filter((t) => t.aberta)
+export function resumir(tarefas: Tarefa[], agora = Date.now()): Resumo {
+  const abertas = tarefas.filter((t) => t.aberta)
   const fechadas = tarefas.filter((t) => !t.aberta)
-  const wip = abertasList.filter((t) => t.status === 2 || t.status === 3 || t.status === 4).length
-
-  const semanaAtras = Date.now() - 7 * 86400000
-  const criadasSemana = tarefas.filter((t) => {
-    const d = paraData(t.criada_em)
-    return d ? d.getTime() >= semanaAtras : false
-  }).length
-  const fechadasSemana = fechadas.filter((t) => {
-    const d = paraData(t.fechada_em)
-    return d ? d.getTime() >= semanaAtras : false
-  }).length
-
-  const leadTimes: number[] = []
-  let aderentes = 0
-  let comPrazo = 0
-  for (const t of fechadas) {
-    const c = paraData(t.criada_em)
-    const f = paraData(t.fechada_em)
-    if (c && f) leadTimes.push((f.getTime() - c.getTime()) / 86400000)
-    if (t.prazo) {
-      comPrazo++
-      if (t.aderente_prazo) aderentes++
-    }
-  }
-
-  const faixas = { '0-30': 0, '31-90': 0, '>90': 0, sem_prazo: 0 }
-  let semDescricao = 0
-  let paradas30 = 0
-  let idadeSoma = 0
-  let idadeBase = 0
-  const porResp: Record<string, number> = {}
-  let reabertas = 0
   let vencidas = 0
-
-  for (const t of abertasList) {
-    if (
-      t.faixa_aging === '0-30' ||
-      t.faixa_aging === '31-90' ||
-      t.faixa_aging === '>90' ||
-      t.faixa_aging === 'sem_prazo'
-    ) {
-      faixas[t.faixa_aging]++
-    } else if (t.prazo) faixas['0-30']++
-    else faixas.sem_prazo++
-
-    if (!t.tem_descricao) semDescricao++
-    if (t.dias_parada > 30) paradas30++
-    if (t.faixa_aging !== 'sem_prazo' && t.aging_dias > 0) {
-      idadeSoma += t.aging_dias
-      idadeBase++
-    }
-    const chave = String(t.responsavel_id)
-    porResp[chave] = (porResp[chave] || 0) + 1
-    if (t.ja_fechou) reabertas++
-    const p = paraData(t.prazo)
-    if (p && p.getTime() < Date.now()) vencidas++
+  let semPrazo = 0
+  let acima90 = 0
+  let emDia = 0
+  const idades: number[] = []
+  for (const t of abertas) {
+    const p = msDe(t.prazo)
+    if (p === null) semPrazo++
+    else if (p < agora) vencidas++
+    else emDia++
+    if ((t.aging_dias || 0) > 90) acima90++
+    idades.push(t.aging_dias || 0)
   }
-
-  let maiorId = ''
-  let maiorQtd = 0
-  for (const [k, v] of Object.entries(porResp)) {
-    if (v > maiorQtd) {
-      maiorQtd = v
-      maiorId = k
-    }
+  const prazos = fechadas.filter((t) => msDe(t.prazo) !== null)
+  const aderentes = prazos.filter((t) => t.aderente_prazo).length
+  const leads: number[] = []
+  for (const t of fechadas) {
+    const c = msDe(t.criada_em)
+    const f = msDe(t.fechada_em)
+    if (c !== null && f !== null && f >= c) leads.push((f - c) / 86400000)
   }
-  const maiorTarefa = abertasList.find((t) => String(t.responsavel_id) === maiorId)
-
+  const fechadas30 = fechadas.filter((t) => {
+    const f = msDe(t.fechada_em)
+    return f !== null && agora - f <= 30 * 86400000
+  }).length
   return {
-    abertas: abertasList.length,
-    wip,
-    criadasPeriodo: tarefas.filter((t) => paraData(t.criada_em)).length,
-    fechadasPeriodo: fechadas.length,
-    throughputSemana: fechadasSemana,
-    backlogDelta: criadasSemana - fechadasSemana,
-    leadTimeMediano: mediana(leadTimes),
-    aderencia: pct(aderentes, comPrazo),
-    aderenciaBase: comPrazo,
-    aging: [
-      { faixa: '0-30 dias', qtd: faixas['0-30'] },
-      { faixa: '31-90 dias', qtd: faixas['31-90'] },
-      { faixa: '>90 dias', qtd: faixas['>90'] },
-      { faixa: 'Sem prazo', qtd: faixas.sem_prazo },
-    ],
-    agingMedio: idadeBase ? Math.round(idadeSoma / idadeBase) : null,
-    semPrazo: faixas.sem_prazo,
-    semDescricaoPct: pct(semDescricao, abertasList.length),
-    concentracaoPct: pct(maiorQtd, abertasList.length),
-    maiorResponsavel: maiorTarefa?.responsavel_nome || '—',
-    maiorResponsavelQtd: maiorQtd,
-    paradas30,
-    reabertas,
+    abertas: abertas.length,
     vencidas,
-    totalTarefas: tarefas.length,
-    fechadasTotal: fechadas.length,
+    semPrazo,
+    acima90,
+    emDia,
+    aderencia: prazos.length ? Math.round((aderentes / prazos.length) * 1000) / 10 : null,
+    aderenciaBase: prazos.length,
+    leadMediano: mediana(leads),
+    leadBase: leads.length,
+    fechadas: fechadas.length,
+    fechadas30,
+    reabertas: tarefas.filter((t) => t.reaberta).length,
+    idadeMediana: mediana(idades),
   }
 }
 
-export type CargaResponsavel = {
-  id: number
-  nome: string
-  abertas: number
-  wip: number
-  vencidas: number
-  fechadas30: number
-  total: number
-  idadeMediana: number | null
-}
-
-export function cargaPorResponsavel(tarefas: Tarefa[]): CargaResponsavel[] {
-  const mapa = new Map<number, CargaResponsavel & { idades: number[] }>()
-  const limite30 = Date.now() - 30 * 86400000
+export function cargas(tarefas: Tarefa[], agora = Date.now()): Carga[] {
+  const mapa = new Map<number, Carga & { idades: number[] }>()
   for (const t of tarefas) {
-    let reg = mapa.get(t.responsavel_id)
-    if (!reg) {
-      reg = {
-        id: t.responsavel_id,
-        nome: t.responsavel_nome || `Usuário ${t.responsavel_id}`,
+    const chave = t.responsavel_id || 0
+    if (!mapa.has(chave)) {
+      mapa.set(chave, {
+        id: chave,
+        nome: t.responsavel_nome || 'Sem responsável',
         abertas: 0,
-        wip: 0,
         vencidas: 0,
+        acima90: 0,
+        semPrazo: 0,
         fechadas30: 0,
-        total: 0,
         idadeMediana: null,
+        total: 0,
         idades: [],
-      }
-      mapa.set(t.responsavel_id, reg)
+      })
     }
-    reg.total++
+    const c = mapa.get(chave)!
+    c.total++
     if (t.aberta) {
-      reg.abertas++
-      if (t.status === 2 || t.status === 3 || t.status === 4) reg.wip++
-      const p = paraData(t.prazo)
-      if (p && p.getTime() < Date.now()) reg.vencidas++
-      if (t.aging_dias > 0) reg.idades.push(t.aging_dias)
+      c.abertas++
+      const p = msDe(t.prazo)
+      if (p === null) c.semPrazo++
+      else if (p < agora) c.vencidas++
+      if ((t.aging_dias || 0) > 90) c.acima90++
+      c.idades.push(t.aging_dias || 0)
     } else {
-      const f = paraData(t.fechada_em)
-      if (f && f.getTime() >= limite30) reg.fechadas30++
+      const f = msDe(t.fechada_em)
+      if (f !== null && agora - f <= 30 * 86400000) c.fechadas30++
     }
   }
-  return [...mapa.values()]
-    .map((r) => ({
-      id: r.id,
-      nome: r.nome,
-      abertas: r.abertas,
-      wip: r.wip,
-      vencidas: r.vencidas,
-      fechadas30: r.fechadas30,
-      total: r.total,
-      idadeMediana: mediana(r.idades),
+  return Array.from(mapa.values()).map((c) => ({
+    id: c.id,
+    nome: c.nome,
+    abertas: c.abertas,
+    vencidas: c.vencidas,
+    acima90: c.acima90,
+    semPrazo: c.semPrazo,
+    fechadas30: c.fechadas30,
+    idadeMediana: mediana(c.idades),
+    total: c.total,
+  }))
+}
+
+export type Semaforo = 'vermelho' | 'ambar' | 'verde'
+
+export function semaforoDaTarefa(t: Tarefa, agora = Date.now()): Semaforo {
+  const p = msDe(t.prazo)
+  if (p === null) return 'ambar'
+  return p < agora ? 'vermelho' : 'verde'
+}
+
+export function diasVencido(t: Tarefa, agora = Date.now()): number {
+  const p = msDe(t.prazo)
+  if (p === null) return 0
+  return Math.max(0, Math.floor((agora - p) / 86400000))
+}
+
+/* criticidade: vencida mais antiga primeiro, depois >90 dias, depois sem prazo, depois parada */
+export function criticidade(t: Tarefa, agora = Date.now()): number {
+  const s = semaforoDaTarefa(t, agora)
+  let pontos = 0
+  if (s === 'vermelho') pontos += 1000 + diasVencido(t, agora)
+  else if (s === 'ambar') pontos += 300
+  else pontos += 100
+  if ((t.aging_dias || 0) > 90) pontos += 200
+  pontos += Math.min(150, t.dias_parada || 0)
+  return pontos
+}
+
+export function ordenarPorCriticidade(tarefas: Tarefa[], agora = Date.now()): Tarefa[] {
+  return tarefas.slice().sort((a, b) => criticidade(b, agora) - criticidade(a, agora))
+}
+
+export function numero(v: number | null | undefined, casas = 0): string {
+  if (v === null || v === undefined || isNaN(v)) return '—'
+  return v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
+}
+
+export function pct(v: number | null | undefined): string {
+  if (v === null || v === undefined) return '—'
+  return numero(v, 1) + '%'
+}
+
+/* a serie do consolidado (group 0) por dia, pronta para o gráfico */
+export function serieConsolidada(series: Snapshot[]) {
+  return series
+    .filter((s) => s.projeto_group_id === 0)
+    .slice()
+    .sort((a, b) => (msDe(a.data) || 0) - (msDe(b.data) || 0))
+    .map((s) => ({
+      dia: diaMes(s.data),
+      data: s.data,
+      abertas: s.abertas || 0,
+      fechadas: s.fechadas_semana || 0,
+      criadas: s.criadas_semana || 0,
     }))
-    .sort((a, b) => b.abertas - a.abertas)
 }
 
-export function tarefasDeRisco(tarefas: Tarefa[], minimoDias = 90): Tarefa[] {
-  return tarefas
-    .filter(
-      (t) =>
-        t.aberta &&
-        (t.aging_dias >= minimoDias || t.faixa_aging === '>90') &&
-        t.faixa_aging !== 'sem_prazo',
-    )
-    .sort((a, b) => b.aging_dias - a.aging_dias)
+export function coletadoEm(tarefas: Tarefa[], logs: LogSync[], projetos: Projeto[]): string | null {
+  const candidatos: (string | null)[] = [
+    ...tarefas.map((t) => t.snapshot_em || null),
+    ...projetos.map((p) => p.ultima_sync || null),
+    ...logs.map((l) => l.terminado_em || null),
+  ]
+  let melhor: number | null = null
+  let texto: string | null = null
+  for (const c of candidatos) {
+    const t = msDe(c)
+    if (t !== null && (melhor === null || t > melhor)) {
+      melhor = t
+      texto = c
+    }
+  }
+  return texto
 }
 
-export async function carregarTudo() {
-  const [tarefas, projetos, snapshots, logs] = await Promise.all([
-    pb.collection('bhc_tarefas').getFullList<Tarefa>({ sort: '-aging_dias', requestKey: null }),
-    pb.collection('bhc_projetos').getFullList<Projeto>({ sort: 'nome', requestKey: null }),
-    pb.collection('bhc_snapshots').getFullList<Snapshot>({ sort: 'data', requestKey: null }),
-    pb.collection('bhc_sync_log').getFullList<SyncLog>({ sort: '-iniciado_em', requestKey: null }),
-  ])
-  return { tarefas, projetos, snapshots, logs }
+export async function dispararSync(): Promise<{ ok: boolean; mensagem: string }> {
+  try {
+    const r = await pb.send('/backend/v1/bhc-sync', { method: 'POST' })
+    return { ok: !!r?.ok, mensagem: r?.mensagem || 'Sincronização concluída.' }
+  } catch (err: any) {
+    const msg =
+      err?.response?.mensagem ||
+      err?.response?.message ||
+      err?.message ||
+      'Não foi possível sincronizar agora.'
+    return { ok: false, mensagem: String(msg) }
+  }
 }

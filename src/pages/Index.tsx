@@ -25,6 +25,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import pb from '@/lib/pocketbase/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -167,6 +168,21 @@ export default function Index() {
     setSincronizando(false)
   }
 
+  /** Lê o Bitrix agora (mesmo corpo do cron diário). Não escreve nada no Bitrix. */
+  async function sincronizar() {
+    setSincronizando(true)
+    setAviso(null)
+    try {
+      const r = await pb.send('/backend/v1/bhc-sync', { method: 'POST' })
+      setAviso(r?.mensagem || 'Sincronização executada.')
+      await carregar()
+    } catch (err) {
+      setAviso(`Não foi possível sincronizar: ${String(err)}`)
+    } finally {
+      setSincronizando(false)
+    }
+  }
+
   const responsaveis = useMemo(() => {
     const mapa = new Map<number, string>()
     for (const t of tarefas) {
@@ -217,8 +233,11 @@ export default function Index() {
               </p>
             </div>
             <Button size="sm" variant="secondary" onClick={recarregar} disabled={sincronizando}>
+              <RefreshCw className="h-4 w-4" />
+            </Button>
+            <Button size="sm" onClick={sincronizar} disabled={sincronizando}>
               <RefreshCw className={`mr-2 h-4 w-4 ${sincronizando ? 'animate-spin' : ''}`} />
-              {sincronizando ? 'Atualizando…' : 'Atualizar'}
+              {sincronizando ? 'Sincronizando…' : 'Sincronizar agora'}
             </Button>
           </div>
         </div>

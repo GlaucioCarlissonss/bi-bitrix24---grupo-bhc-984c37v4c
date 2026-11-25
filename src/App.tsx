@@ -12,6 +12,8 @@ import Equipe from '@/pages/Equipe'
 import Coletas from '@/pages/Coletas'
 import EnviarDados from '@/pages/EnviarDados'
 import Acessos from '@/pages/Acessos'
+import TvConfig from '@/pages/TvConfig'
+import Tv from '@/pages/Tv'
 import NotFound from '@/pages/NotFound'
 import { useSessao } from '@/lib/auth'
 
@@ -29,6 +31,11 @@ const App = () => (
       <Sonner />
       <Routes>
         <Route path="/entrar" element={<Entrar />} />
+        {/* O modo TV fica FORA do Protegido e FORA do Layout: a televisão da
+            parede não digita senha e não tem menu. A autorização dela é a chave
+            só-leitura no endereço, validada pela rota /backend/v1/bhc-tv, que
+            devolve apenas agregado. */}
+        <Route path="/tv" element={<Tv />} />
         <Route
           element={
             <Protegido>
@@ -43,6 +50,7 @@ const App = () => (
           <Route path="/atualizacoes" element={<Coletas />} />
           <Route path="/enviar" element={<EnviarDados />} />
           <Route path="/acessos" element={<Acessos />} />
+          <Route path="/tv/config" element={<TvConfig />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

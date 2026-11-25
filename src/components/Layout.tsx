@@ -17,6 +17,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   AlertTriangle,
+  MonitorPlay,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { sair, useSessao } from '@/lib/auth'
@@ -203,6 +204,13 @@ export default function Layout() {
                 </NavLink>
                 {usuario?.admin ? (
                   <>
+                    <NavLink
+                      to="/tv/config"
+                      className="inline-flex items-center gap-1 rounded-md border border-white/20 px-2 py-1 font-medium text-slate-200 hover:bg-white/10"
+                      onClick={() => setMenuAberto(false)}
+                    >
+                      <MonitorPlay className="h-3.5 w-3.5" /> Modo TV
+                    </NavLink>
                     <NavLink
                       to="/enviar"
                       className="inline-flex items-center gap-1 rounded-md border border-white/20 px-2 py-1 font-medium text-slate-200 hover:bg-white/10"

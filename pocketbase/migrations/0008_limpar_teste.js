@@ -3,14 +3,7 @@
 migrate(
   (app) => {
     try {
-      const achados = app.findRecordsByFilter(
-        'bhc_tarefas',
-        'id_bitrix = 900001',
-        '',
-        10,
-        0,
-        {},
-      )
+      const achados = app.findRecordsByFilter('bhc_tarefas', 'id_bitrix = 900001', '', 10, 0, {})
       for (let i = 0; i < achados.length; i++) {
         app.delete(achados[i])
       }
@@ -18,7 +11,11 @@ migrate(
 
     // tira a linha de teste dos agregados e da carga por responsavel
     try {
-      app.db().newQuery('DELETE FROM bhc_responsaveis WHERE nome = {:n}').bind({ n: 'Dayvson Teste' }).execute()
+      app
+        .db()
+        .newQuery('DELETE FROM bhc_responsaveis WHERE nome = {:n}')
+        .bind({ n: 'Dayvson Teste' })
+        .execute()
     } catch (err) {}
 
     try {
@@ -31,7 +28,11 @@ migrate(
 
     // zera os contadores dos projetos: sem tarefa real, o painel mostra vazio honesto
     try {
-      app.db().newQuery('UPDATE bhc_projetos SET tarefas_total = 0, abertas = 0, ultima_sync = {:v}').bind({ v: '' }).execute()
+      app
+        .db()
+        .newQuery('UPDATE bhc_projetos SET tarefas_total = 0, abertas = 0, ultima_sync = {:v}')
+        .bind({ v: '' })
+        .execute()
     } catch (err) {}
   },
   (app) => {

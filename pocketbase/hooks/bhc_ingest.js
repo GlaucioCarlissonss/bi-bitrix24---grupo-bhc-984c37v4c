@@ -1,10 +1,15 @@
 // Ingestao por lote, autenticada por token de servico.
-// O webhook do Bitrix24 NAO vive neste app: a coleta e feita fora e o dado
-// ja lido chega aqui. Assim a credencial total do portal nunca entra no painel.
+// O webhook do Bitrix24 de escrita/leitura vive fora deste app: a coleta e feita
+// por quem tem a credencial e o dado ja lido chega aqui.
 // POST /backend/v1/bhc-ingest   header: X-Ingest-Token
 // { "coletado_em": "...", "tarefas": [...], "usuarios": [...], "projetos": [...] }
-// As metricas (aging, faixa, aderencia, dias parada, aberta/reaberta) sao
-// derivadas AQUI, para que qualquer cliente que empurre dado produza o mesmo numero.
+//
+// CORRIGIDO EM 24/11/2026: o snapshot era calculado sobre o lote recebido. Um
+// evento com uma tarefa gravava "1 aberta, 0 fechada" como retrato do dia e, como
+// o snapshot e unico por (data, projeto), destruia o numero bom. Agora ele e
+// sempre recalculado a partir da tabela inteira — ver hooks/lib/bhc_comum.js.
+const comum = require(`${__hooks}/lib/bhc_comum.js`)
+
 routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
   var esperado = $secrets.get('BHC_INGEST_TOKEN') || ''
   var recebido = ''
@@ -13,78 +18,20 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
   } catch (err) {
     recebido = ''
   }
-  // falha fechada: sem segredo configurado a rota nao aceita nada
   if (!esperado) return e.json(503, { ok: false, mensagem: 'BHC_INGEST_TOKEN nao configurado.' })
   if (recebido !== esperado)
     return e.json(401, { ok: false, mensagem: 'Token de ingestao invalido.' })
 
-  var out = { ok: false, mensagem: '', tarefas: 0, responsaveis: 0, snapshots: 0 }
-  var agora = Date.now()
-  var t0 = agora
-
-  function sqlDat(ms) {
-    if (ms === null || ms === undefined) return ''
-    return new Date(ms).toISOString().replace('T', ' ')
+  var out = {
+    ok: false,
+    mensagem: '',
+    tarefas: 0,
+    responsaveis: 0,
+    snapshots: 0,
+    ignoradas: 0,
+    projetos: 0,
   }
-  // America/Sao_Paulo = UTC-3 fixo (sem horario de verao desde 2019)
-  function diaLocal(ms) {
-    return Math.floor((ms - 3 * 3600 * 1000) / 86400000)
-  }
-  function epoch(v) {
-    if (v === null || v === undefined || v === '') return null
-    if (typeof v === 'number') return v > 1e12 ? v : v * 1000
-    var s = String(v)
-    var t = new Date(s).getTime()
-    if (isNaN(t)) {
-      var m = s.match(/^(\d{2})\.(\d{2})\.(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?$/)
-      if (m)
-        t = new Date(
-          m[3] +
-            '-' +
-            m[2] +
-            '-' +
-            m[1] +
-            'T' +
-            m[4] +
-            ':' +
-            m[5] +
-            ':' +
-            (m[6] || '00') +
-            '-03:00',
-        ).getTime()
-    }
-    return isNaN(t) ? null : t
-  }
-  function inteiro(v) {
-    if (v === null || v === undefined || v === '') return null
-    var n = parseInt(String(v), 10)
-    return isNaN(n) ? null : n
-  }
-  function limpar(v) {
-    if (v === null || v === undefined) return ''
-    return String(v)
-      .replace(/<[^>]*>/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-  }
-  function campo(o, nomes) {
-    for (var i = 0; i < nomes.length; i++) {
-      var v = o[nomes[i]]
-      if (v !== undefined && v !== null && v !== '') return v
-    }
-    return null
-  }
-  function mediana(nums) {
-    if (!nums.length) return null
-    var a = nums.slice(0).sort(function (x, y) {
-      return x - y
-    })
-    var m = Math.floor(a.length / 2)
-    return a.length % 2 === 1 ? a[m] : (a[m - 1] + a[m]) / 2
-  }
-  function pct(parte, total) {
-    return total ? Math.round((parte / total) * 1000) / 10 : 0
-  }
+  var t0 = Date.now()
 
   var corpo = {}
   try {
@@ -96,8 +43,8 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
   if (!Array.isArray(brutas) || !brutas.length) {
     return e.json(400, { ok: false, mensagem: 'Nenhuma tarefa recebida (campo "tarefas").' })
   }
-  agora = epoch(corpo.coletado_em) || Date.now()
-  var hojeDia = diaLocal(agora)
+
+  var agora = comum.msDe(corpo.coletado_em) || Date.now()
   var ROTULO = {
     1: 'Nova',
     2: 'Pendente',
@@ -106,6 +53,26 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     5: 'Concluída',
     6: 'Adiada',
     7: 'Recusada',
+  }
+
+  function limpar(v) {
+    if (v === null || v === undefined) return ''
+    return String(v)
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  }
+  function inteiro(v) {
+    if (v === null || v === undefined || v === '') return null
+    var n = parseInt(String(v), 10)
+    return isNaN(n) ? null : n
+  }
+  function campo(o, nomes) {
+    for (var i = 0; i < nomes.length; i++) {
+      var v = o[nomes[i]]
+      if (v !== undefined && v !== null && v !== '') return v
+    }
+    return null
   }
 
   var nomes = {}
@@ -118,14 +85,14 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
   }
   var nomesProjeto = {}
   var projetosP = corpo.projetos || []
-  for (var ipj = 0; ipj < projetosP.length; ipj++) {
-    var gidP = inteiro(projetosP[ipj].group_id || projetosP[ipj].GROUP_ID)
-    var nomeP = limpar(projetosP[ipj].nome || projetosP[ipj].NAME)
+  for (var ip = 0; ip < projetosP.length; ip++) {
+    var gidP = inteiro(projetosP[ip].group_id || projetosP[ip].GROUP_ID)
+    var nomeP = limpar(projetosP[ip].nome || projetosP[ip].NAME)
     if (gidP !== null && nomeP) nomesProjeto[String(gidP)] = nomeP
   }
 
   var logRec = new Record($app.findCollectionByNameOrId('bhc_sync_log'))
-  logRec.set('iniciado_em', sqlDat(agora))
+  logRec.set('iniciado_em', comum.sqlDat(agora))
   logRec.set('gatilho', limpar(corpo.gatilho) || 'ingestao-externa')
 
   try {
@@ -140,22 +107,23 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
         continue
       }
       var st = inteiro(campo(b, ['status', 'STATUS']))
-      var pz = epoch(campo(b, ['prazo', 'DEADLINE', 'deadline']))
-      var cr = epoch(campo(b, ['criada_em', 'CREATED_DATE', 'createdDate']))
-      var fe = epoch(campo(b, ['fechada_em', 'CLOSED_DATE', 'closedDate']))
-      var at = epoch(campo(b, ['atividade_em', 'ACTIVITY_DATE', 'activityDate']))
-      var uc = epoch(campo(b, ['ultimo_comentario_em', 'ultimoComentarioEm']))
+      var pz = comum.msDe(campo(b, ['prazo', 'DEADLINE', 'deadline']))
+      var cr = comum.msDe(campo(b, ['criada_em', 'CREATED_DATE', 'createdDate']))
+      var fe = comum.msDe(campo(b, ['fechada_em', 'CLOSED_DATE', 'closedDate']))
+      var at = comum.msDe(campo(b, ['atividade_em', 'ACTIVITY_DATE', 'activityDate']))
+      var uc = comum.msDe(campo(b, ['ultimo_comentario_em', 'ultimoComentarioEm']))
       var rid = inteiro(campo(b, ['responsavel_id', 'RESPONSIBLE_ID', 'responsibleId']))
       var descr = limpar(campo(b, ['descricao', 'DESCRIPTION', 'description']))
       var nomeResp = limpar(campo(b, ['responsavel_nome', 'RESPONSIBLE_NAME', 'responsavelNome']))
       if (rid && nomeResp && !nomes[String(rid)]) nomes[String(rid)] = nomeResp
       var ct = inteiro(campo(b, ['comentarios_total', 'COMMENTS_COUNT', 'commentsCount']))
 
-      var aberta = st !== 5
-      var aging = cr !== null ? hojeDia - diaLocal(cr) : null
+      var statusV = st === null ? 0 : st
+      var aberta = statusV !== 5
+      var hojeDia = comum.diaLocal(agora)
+      var aging = cr !== null ? hojeDia - comum.diaLocal(cr) : null
       var faixa = ''
       if (aberta) {
-        // tarefa aberta SEM prazo nao some: vai para 'sem_prazo'
         if (pz === null) faixa = 'sem_prazo'
         else if (aging === null || aging <= 30) faixa = '0-30'
         else if (aging <= 90) faixa = '31-90'
@@ -170,7 +138,7 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
         gidNome:
           limpar(campo(b, ['projeto_nome', 'projetoNome'])) || nomesProjeto[String(gid)] || '',
         titulo: limpar(campo(b, ['titulo', 'TITLE', 'title'])),
-        status: st === null ? 0 : st,
+        status: statusV,
         prazo: pz,
         criada: cr,
         fechada: fe,
@@ -221,6 +189,7 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       'aderente_prazo',
       'dias_parada',
       'snapshot_em',
+      'removida',
       'created',
       'updated',
     ]
@@ -251,16 +220,16 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           titulo: t.titulo,
           status: t.status,
           status_rotulo: ROTULO[t.status] || '',
-          prazo: sqlDat(t.prazo),
-          criada_em: sqlDat(t.criada),
-          fechada_em: sqlDat(t.fechada),
-          atividade_em: sqlDat(t.atividade),
+          prazo: comum.sqlDat(t.prazo),
+          criada_em: comum.sqlDat(t.criada),
+          fechada_em: comum.sqlDat(t.fechada),
+          atividade_em: comum.sqlDat(t.atividade),
           responsavel_id: t.respId,
           responsavel_nome: nomes[String(t.respId)] || '',
           tem_descricao: t.temDescricao ? 1 : 0,
           comentarios_total: t.comentarios,
-          ultimo_comentario_em: sqlDat(t.ultimoComentario),
-          comentarios_verificados_em: sqlDat(agora),
+          ultimo_comentario_em: comum.sqlDat(t.ultimoComentario),
+          comentarios_verificados_em: comum.sqlDat(agora),
           aging_dias: t.aging,
           faixa_aging: t.faixa,
           aberta: t.aberta ? 1 : 0,
@@ -268,112 +237,17 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           reaberta: t.reaberta ? 1 : 0,
           aderente_prazo: t.aderente ? 1 : 0,
           dias_parada: t.parada,
-          snapshot_em: sqlDat(agora),
-          created: sqlDat(agora),
-          updated: sqlDat(agora),
+          snapshot_em: comum.sqlDat(agora),
+          removida: 0,
+          created: comum.sqlDat(agora),
+          updated: comum.sqlDat(agora),
         })
         .execute()
       gravadas++
     }
     out.tarefas = gravadas
 
-    var gids = {}
-    for (var ig = 0; ig < norm.length; ig++) gids[String(norm[ig].gid)] = true
-    var listaGids = Object.keys(gids)
-
-    var sqlSnap =
-      'INSERT INTO bhc_snapshots (id, data, projeto_group_id, projeto_nome, abertas, wip, criadas_semana, fechadas_semana, throughput, backlog_delta, lead_time_mediano, aderencia_pct, aging_0_30, aging_31_90, aging_90_mais, sem_prazo, sem_descricao_pct, concentracao_pct, maior_responsavel, paradas_30d, reabertas, created, updated) ' +
-      'VALUES ({:id}, {:data}, {:gid}, {:nome}, {:abertas}, {:wip}, {:cs}, {:fs}, {:th}, {:bd}, {:lead}, {:ader}, {:a30}, {:a90}, {:a900}, {:sp}, {:sd}, {:co}, {:maior}, {:par}, {:reab}, {:agora}, {:agora}) ' +
-      'ON CONFLICT(data, projeto_group_id) DO UPDATE SET abertas = excluded.abertas, wip = excluded.wip, criadas_semana = excluded.criadas_semana, fechadas_semana = excluded.fechadas_semana, throughput = excluded.throughput, backlog_delta = excluded.backlog_delta, lead_time_mediano = excluded.lead_time_mediano, aderencia_pct = excluded.aderencia_pct, aging_0_30 = excluded.aging_0_30, aging_31_90 = excluded.aging_31_90, aging_90_mais = excluded.aging_90_mais, sem_prazo = excluded.sem_prazo, sem_descricao_pct = excluded.sem_descricao_pct, concentracao_pct = excluded.concentracao_pct, maior_responsavel = excluded.maior_responsavel, paradas_30d = excluded.paradas_30d, reabertas = excluded.reabertas, updated = excluded.updated'
-
-    var diaSem = sqlDat(diaLocal(agora) * 86400000 + 3 * 3600 * 1000 + 12 * 3600 * 1000)
-
-    function gravarSnapshot(gid, nome) {
-      var abertas = 0,
-        wip = 0,
-        a30 = 0,
-        a90 = 0,
-        a900 = 0,
-        sp = 0,
-        semDesc = 0
-      var cs = 0,
-        fs = 0,
-        paradas = 0,
-        reab = 0
-      var leads = []
-      var ader = 0,
-        cPrazo = 0
-      var porResp = {}
-      for (var w = 0; w < norm.length; w++) {
-        var s = norm[w]
-        if (gid !== 0 && s.gid !== gid) continue
-        if (s.aberta) {
-          abertas++
-          if (s.status === 2 || s.status === 3 || s.status === 4) wip++
-          if (s.reaberta) reab++
-          if (s.faixa === 'sem_prazo') sp++
-          else if (s.faixa === '0-30') a30++
-          else if (s.faixa === '31-90') a90++
-          else a900++
-          if (!s.temDescricao) semDesc++
-          if (s.parada > 30) paradas++
-          porResp[String(s.respId)] = (porResp[String(s.respId)] || 0) + 1
-        } else if (s.fechada !== null) {
-          if (s.criada !== null) leads.push((s.fechada - s.criada) / 86400000)
-          if (s.prazo !== null) {
-            cPrazo++
-            if (s.aderente) ader++
-          }
-        }
-        if (s.criada !== null && agora - s.criada <= 7 * 86400000) cs++
-        if (s.fechada !== null && agora - s.fechada <= 7 * 86400000) fs++
-      }
-      var mQtd = 0
-      var mNome = ''
-      var ks = Object.keys(porResp)
-      for (var kk = 0; kk < ks.length; kk++) {
-        if (porResp[ks[kk]] > mQtd) {
-          mQtd = porResp[ks[kk]]
-          mNome = nomes[ks[kk]] || 'Usuário ' + ks[kk]
-        }
-      }
-      var lead = mediana(leads)
-      $app
-        .db()
-        .newQuery(sqlSnap)
-        .bind({
-          id: $security.randomString(15),
-          data: diaSem,
-          gid: gid,
-          nome: nome,
-          abertas: abertas,
-          wip: wip,
-          cs: cs,
-          fs: fs,
-          th: fs,
-          bd: cs - fs,
-          lead: lead === null ? 0 : Math.round(lead * 10) / 10,
-          ader: pct(ader, cPrazo),
-          a30: a30,
-          a90: a90,
-          a900: a900,
-          sp: sp,
-          sd: pct(semDesc, abertas),
-          co: pct(mQtd, abertas),
-          maior: mNome,
-          par: paradas,
-          reab: reab,
-          agora: sqlDat(agora),
-        })
-        .execute()
-      out.snapshots++
-    }
-
-    for (var ig2 = 0; ig2 < listaGids.length; ig2++) {
-      gravarSnapshot(inteiro(listaGids[ig2]), nomesProjeto[listaGids[ig2]] || '')
-    }
-    gravarSnapshot(0, 'Consolidado')
-
+    // ---- carga por responsavel (retrato atual) ----
     var sqlResp =
       'INSERT INTO bhc_responsaveis (id, bitrix_id, nome, projeto_group_id, abertas, vencidas, fechadas_30d, total, idade_mediana_abertas, created, updated) ' +
       'VALUES ({:id}, {:bid}, {:nome}, {:gid}, {:abertas}, {:vencidas}, {:f30}, {:total}, {:idade}, {:agora}, {:agora}) ' +
@@ -407,30 +281,34 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     var krs = Object.keys(acum)
     for (var kr = 0; kr < krs.length; kr++) {
       var r2 = acum[krs[kr]]
-      var md = mediana(r2.idades)
+      var md = comum.mediana(r2.idades)
       $app
         .db()
         .newQuery(sqlResp)
         .bind({
           id: $security.randomString(15),
           bid: r2.rid,
-          nome: nomes[String(r2.rid)] || 'Usuário ' + r2.rid,
+          nome: nomes[String(r2.rid)] || 'Usuario ' + r2.rid,
           gid: r2.gid,
           abertas: r2.abertas,
           vencidas: r2.vencidas,
           f30: r2.f30,
           total: r2.total,
           idade: md === null ? 0 : Math.round(md),
-          agora: sqlDat(agora),
+          agora: comum.sqlDat(agora),
         })
         .execute()
       out.responsaveis++
     }
 
+    // ---- projetos ----
     var colProjetos = $app.findCollectionByNameOrId('bhc_projetos')
-    var projetosAtualizados = 0
-    for (var ip = 0; ip < listaGids.length; ip++) {
-      var gid2 = inteiro(listaGids[ip])
+    var gids = {}
+    for (var ig = 0; ig < norm.length; ig++) gids[String(norm[ig].gid)] = true
+    var listaGids = Object.keys(gids)
+
+    for (var ip2 = 0; ip2 < listaGids.length; ip2++) {
+      var gid2 = inteiro(listaGids[ip2])
       var qtd = 0
       var ab = 0
       for (var iz = 0; iz < norm.length; iz++) {
@@ -456,10 +334,13 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       if (nomeProj) reg.set('nome', nomeProj)
       reg.set('tarefas_total', qtd)
       reg.set('abertas', ab)
-      reg.set('ultima_sync', sqlDat(agora))
+      reg.set('ultima_sync', comum.sqlDat(agora))
       $app.save(reg)
-      projetosAtualizados++
+      out.projetos++
     }
+
+    // ---- retrato do dia: SEMPRE da tabela, nunca do lote ----
+    out.snapshots = comum.recomputarSnapshots($app, nomesProjeto)
 
     out.ok = true
     out.mensagem =
@@ -471,13 +352,13 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       out.snapshots +
       ' snapshots.'
     out.ignoradas = ignoradas
-    out.projetos = projetosAtualizados
     out.duracao_seg = Math.round((Date.now() - t0) / 1000)
+
     logRec.set('status', 'ok')
     logRec.set('mensagem', out.mensagem)
     logRec.set('tarefas_lidas', gravadas)
-    logRec.set('projetos', projetosAtualizados)
-    logRec.set('terminado_em', sqlDat(Date.now()))
+    logRec.set('projetos', out.projetos)
+    logRec.set('terminado_em', comum.sqlDat(Date.now()))
     logRec.set('duracao_seg', out.duracao_seg)
     try {
       $app.save(logRec)
@@ -489,7 +370,7 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     try {
       logRec.set('status', 'erro')
       logRec.set('mensagem', out.mensagem)
-      logRec.set('terminado_em', sqlDat(Date.now()))
+      logRec.set('terminado_em', comum.sqlDat(Date.now()))
       $app.save(logRec)
     } catch (err2) {}
     return e.json(200, out)

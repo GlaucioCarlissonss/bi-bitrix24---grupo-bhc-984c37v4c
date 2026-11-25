@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T02:29:02.809Z",
+  "generatedAt": "2026-11-25T02:56:44.331Z",
   "collections": [
     {
       "name": "users",
@@ -305,13 +305,26 @@
             "onCreate",
             "onUpdate"
           ]
+        },
+        {
+          "name": "removida",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "removida_em",
+          "type": "date",
+          "required": false,
+          "system": false
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_bhc_tarefas_bitrix` ON `bhc_tarefas` (`id_bitrix`)",
         "CREATE INDEX `idx_bhc_tarefas_projeto` ON `bhc_tarefas` (`projeto_group_id`)",
         "CREATE INDEX `idx_bhc_tarefas_resp` ON `bhc_tarefas` (`responsavel_id`)",
-        "CREATE INDEX `idx_bhc_tarefas_aberta` ON `bhc_tarefas` (`aberta`)"
+        "CREATE INDEX `idx_bhc_tarefas_aberta` ON `bhc_tarefas` (`aberta`)",
+        "CREATE INDEX `idx_bhc_tarefas_removida` ON `bhc_tarefas` (`removida`)"
       ]
     },
     {

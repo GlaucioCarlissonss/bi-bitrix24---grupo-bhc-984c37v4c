@@ -21,6 +21,8 @@ import {
 import { cn } from '@/lib/utils'
 import { sair, useSessao } from '@/lib/auth'
 import { dataHora, estadoDoCanal, sincronizarPeloN8n, Canal } from '@/lib/bi'
+import { SeloAoVivo } from '@/components/bi/pecas'
+import { useRealtime } from '@/hooks/use-realtime'
 import pb from '@/lib/pocketbase/client'
 
 const ITENS = [
@@ -37,6 +39,7 @@ export default function Layout() {
   const [menuAberto, setMenuAberto] = useState(false)
   const [canal, setCanal] = useState<Canal | null>(null)
   const [atualizando, setAtualizando] = useState(false)
+  const [aoVivo, setAoVivo] = useState(false)
   const [recado, setRecado] = useState<string | null>(null)
   const [recadoRuim, setRecadoRuim] = useState(false)
 
@@ -50,20 +53,10 @@ export default function Layout() {
       .catch(() => {})
   }, [])
 
-  /* O rodapé do cabeçalho diz de quando é o dado. Quando chega coleta nova,
-     ele avisa sem esperar a pessoa trocar de tela. */
-  useEffect(() => {
-    let vivo = true
-    const cancelar = pb.collection('bhc_sync_log').subscribe('*', () => {
-      if (vivo) lerFrescor()
-    })
-    return () => {
-      vivo = false
-      Promise.resolve(cancelar)
-        .then((fn: any) => fn?.())
-        .catch(() => {})
-    }
-  }, [lerFrescor])
+  /* O cabeçalho diz de quando é o dado. Quando chega coleta nova, ele se
+     atualiza sozinho — e o selo "ao vivo" só aparece se o servidor aceitou a
+     inscrição. Sem ela, o selo diz "manual" e a pessoa usa Reler. */
+  useRealtime('bhc_sync_log', lerFrescor, true, setAoVivo)
 
   // frescor do dado: uma consulta estreita ao log de coletas, não a foto inteira
   useEffect(() => {
@@ -118,8 +111,14 @@ export default function Layout() {
               <h1 className="truncate text-sm font-semibold leading-tight sm:text-base">
                 Acompanhamento de projetos
               </h1>
-              <p className="truncate text-[10px] leading-tight text-slate-400 sm:text-[11px]">
-                {coletado ? `Dados de ${dataHora(coletado)}` : 'Sem coleta registrada'}
+              <p className="flex items-center gap-1.5 truncate text-[10px] leading-tight text-slate-400 sm:text-[11px]">
+                <span className="truncate">
+                  {coletado ? `Dados de ${dataHora(coletado)}` : 'Sem coleta registrada'}
+                </span>
+                <SeloAoVivo
+                  ativo={aoVivo}
+                  className="shrink-0 border-white/20 bg-white/10 text-slate-200"
+                />
               </p>
             </div>
           </div>

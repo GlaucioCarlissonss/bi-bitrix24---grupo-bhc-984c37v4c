@@ -254,6 +254,37 @@ export function AbrirTarefa({
   )
 }
 
+/* Selo de atualização automática.
+   Só diz "ao vivo" quando a inscrição de realtime foi ACEITA pelo servidor.
+   Se o servidor recusar, mostra "manual" — a tela não promete atualização
+   que não vai acontecer, e a diferença fica visível em vez de silenciosa. */
+export function SeloAoVivo({ ativo, className }: { ativo: boolean; className?: string }) {
+  return (
+    <span
+      title={
+        ativo
+          ? 'A tela recarrega sozinha quando chega coleta nova'
+          : 'Sem atualização automática nesta sessão: use Reler'
+      }
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium',
+        ativo
+          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+          : 'border-slate-200 bg-slate-50 text-slate-500',
+        className,
+      )}
+    >
+      <span
+        className={cn(
+          'inline-block h-1.5 w-1.5 rounded-full',
+          ativo ? 'bg-emerald-500' : 'bg-slate-400',
+        )}
+      />
+      {ativo ? 'ao vivo' : 'manual'}
+    </span>
+  )
+}
+
 export function TextoPct({ valor, base }: { valor: number | null; base?: string }) {
   return (
     <>

@@ -20,6 +20,16 @@
 //   - a query e lida por e.queryParam e, se essa forma nao existir nesta versao,
 //     cai para parse manual do endereco;
 //   - paginacao explicita: um limite fixo mentiria quando a fila crescer.
+//
+// "MAIS DE 90 DIAS" = IDADE DA TAREFA, NAO PRAZO VENCIDO (corrigido 2026-11-25).
+// Antes este numero vinha da faixa gravada pela ingestao, e a ingestao joga
+// toda tarefa SEM PRAZO em 'sem_prazo' antes de olhar a idade — uma tarefa
+// criada ha 200 dias e sem prazo sumia do "mais de 90 dias". Agora a idade sai
+// de criada_em e as faixas de idade somam exatamente o total em aberto.
+// Consequencia aceita de proposito: 'sem prazo' deixa de ser uma faixa de
+// idade (nao e idade, e ausencia de prazo) e passa a ser contada a parte, no
+// KPI e no risco. Duas linhas com o mesmo rotulo e numeros diferentes seriam
+// pior que esta mudanca.
 
 routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var esperado = ($secrets.get('BHC_TV_TOKEN') || '').trim()
@@ -82,7 +92,10 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     if (t === null || t === undefined) return null
     return new Date(t).toISOString().replace('T', ' ')
   }
-  // rotulo de dia no fuso de Sao Paulo, sem depender do fuso do servidor
+  // dia local (fuso de Sao Paulo) sem depender do fuso do servidor
+  function diaLocal(ms) {
+    return Math.floor((ms - 3 * 3600 * 1000) / 86400000)
+  }
   function rotuloDia(v) {
     var t = msDe(v)
     if (t === null) return ''
@@ -96,6 +109,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
 
   var agora = Date.now()
+  var hojeDia = diaLocal(agora)
 
   // ---------- leitura paginada ----------
   var todas = []
@@ -131,7 +145,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var a30 = 0
   var a90 = 0
   var a900 = 0
-  var sp = 0
+  var semIdade = 0
   var porPessoa = {}
   var fechComPrazo = 0
   var fechAderente = 0
@@ -153,22 +167,27 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
     abertas++
     var pz = msDe(reg.getString('prazo'))
-    var ag = reg.getInt('aging_dias')
-    if (isNaN(ag)) ag = 0
     if (pz === null) semPrazo++
     else if (pz < agora) vencidas++
     else emDia++
 
-    // a faixa vem gravada pela ingestao; o recalculo so cobre registro antigo
-    var fx = reg.getString('faixa_aging')
-    if (fx === 'sem_prazo') sp++
-    else if (fx === '31-90') a90++
-    else if (fx === '>90') a900++
-    else if (fx === '0-30') a30++
-    else if (pz === null) sp++
-    else if (ag <= 30) a30++
-    else if (ag <= 90) a90++
-    else a900++
+    // IDADE: criada_em e a fonte. aging_dias cobre registro antigo sem criada_em.
+    var cr = msDe(reg.getString('criada_em'))
+    var idade = null
+    if (cr !== null) idade = hojeDia - diaLocal(cr)
+    else {
+      var ag = reg.getInt('aging_dias')
+      if (!isNaN(ag) && ag > 0) idade = ag
+    }
+    if (idade === null) {
+      semIdade++
+    } else if (idade > 90) {
+      a900++
+    } else if (idade > 30) {
+      a90++
+    } else {
+      a30++
+    }
 
     var rid = String(reg.getInt('responsavel_id'))
     var nome = reg.getString('responsavel_nome') || 'Sem responsavel'
@@ -232,7 +251,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // ---------- alerta de risco: o que explica os numeros ----------
   var risco = []
   if (vencidas > 0) risco.push({ texto: vencidas + ' fora do prazo', tom: 'vermelho' })
-  if (a900 > 0) risco.push({ texto: a900 + ' acima de 90 dias', tom: 'vermelho' })
+  if (a900 > 0) risco.push({ texto: a900 + ' abertas ha mais de 90 dias', tom: 'vermelho' })
   if (semPrazo > 0) risco.push({ texto: semPrazo + ' sem prazo definido', tom: 'ambar' })
   if (concentracao !== null && concentracao >= 40 && carga.length) {
     risco.push({ texto: carga[0].nome + ' com ' + concentracao + '% da fila', tom: 'ambar' })
@@ -285,14 +304,16 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       aderencia: pc(fechAderente, fechComPrazo),
       base_aderencia: fechComPrazo,
     },
-    // cor do aging e neutra de proposito: vermelho/ambar/verde ficam reservados
-    // para atraso/sem prazo/em dia, e nao podem significar duas coisas
+    // As faixas de idade somam o total em aberto (menos as sem criada_em, que
+    // sao contadas a parte e nao inventadas como 0-30). Cor do aging e neutra
+    // de proposito: vermelho/ambar/verde ficam reservados para atraso/sem
+    // prazo/em dia, e nao podem significar duas coisas.
     aging: [
       { faixa: '0-30', rotulo: '0 a 30 dias', total: a30, tom: 'neutro' },
       { faixa: '31-90', rotulo: '31 a 90 dias', total: a90, tom: 'neutro' },
       { faixa: '>90', rotulo: 'mais de 90 dias', total: a900, tom: 'neutro' },
-      { faixa: 'sem_prazo', rotulo: 'sem prazo', total: sp, tom: 'ambar' },
     ],
+    aging_sem_idade: semIdade,
     carga: topo,
     carga_restante: carga.length - topo.length,
     concentracao_pct: concentracao,

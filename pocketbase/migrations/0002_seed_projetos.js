@@ -1,3 +1,4 @@
+// Projetos monitorados: seed idempotente (roda de novo sem duplicar).
 migrate(
   (app) => {
     const col = app.findCollectionByNameOrId('bhc_projetos')
@@ -6,10 +7,13 @@ migrate(
       { group_id: 367, nome: 'TI-Contas a Pagar' },
     ]
     for (let i = 0; i < dados.length; i++) {
-      const existentes = app.findRecordsByFilter('bhc_projetos', 'group_id = {:g}', '', 1, 0, {
-        g: dados[i].group_id,
-      })
-      if (existentes.length > 0) continue
+      let existente = null
+      try {
+        existente = app.findFirstRecordByData('bhc_projetos', 'group_id', dados[i].group_id)
+      } catch (err) {
+        existente = null
+      }
+      if (existente) continue
       const rec = new Record(col)
       rec.set('group_id', dados[i].group_id)
       rec.set('nome', dados[i].nome)
@@ -20,6 +24,6 @@ migrate(
     }
   },
   (app) => {
-    // o seed é idempotente; a coleção é removida pela migration 0001
+    // nada a reverter: o seed e reaplicavel e a colecao e removida pela 0001
   },
 )

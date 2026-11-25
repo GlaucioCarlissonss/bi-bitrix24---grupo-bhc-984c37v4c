@@ -154,8 +154,9 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       var ag = cr !== null ? hj - diaL(cr) : null
       var fx = ''
       if (ab) {
-        if (pz === null) fx = 'sem_prazo'
-        else if (ag === null || ag <= 30) fx = '0-30'
+        // IDADE VALE PARA TODA ABERTA, COM OU SEM PRAZO (corrigido 2026-11-25):
+        // antes `pz === null` vinha primeiro e escondia a idade das sem prazo.
+        if (ag === null || ag <= 30) fx = '0-30'
         else if (ag <= 90) fx = '31-90'
         else fx = '>90'
       }
@@ -262,10 +263,11 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
           ab++
           if (n.st === 3) wip++
           if (n.re) re++
-          if (n.fx === 'sem_prazo') sp++
-          else if (n.fx === '0-30') a30++
+          // 'sem prazo' vem da COLUNA prazo, nao da faixa de idade
+          if (n.pz === null) sp++
+          if (n.fx === '0-30') a30++
           else if (n.fx === '31-90') a90++
-          else a900++
+          else if (n.fx === '>90') a900++
           if (!n.td) sd++
           if (n.dp >= 30) pd++
           cnt[String(n.rid)] = (cnt[String(n.rid)] || 0) + 1

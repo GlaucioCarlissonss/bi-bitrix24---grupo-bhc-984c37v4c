@@ -396,14 +396,18 @@ export function cargas(tarefas: Tarefa[], agora = Date.now()): Carga[] {
    semáforo vermelho. As duas coisas são verdade ao mesmo tempo, e por isso
    aparecem lado a lado em vez de uma substituir a outra.
 
-   A regra espelha exatamente a da ingestão (pocketbase/hooks/bhc_ingest.js):
-   aberta e SEM prazo vai para 'sem-prazo', nunca para 0-30. Tarefa fechada
-   não entra em faixa nenhuma — ela não está mais no backlog. */
+   A regra espelha exatamente a da ingestão (pocketbase/hooks/bhc_ingest.js),
+   corrigida em 25/11/2026: a faixa vem da IDADE (criada_em) e vale para toda
+   tarefa aberta, COM OU SEM prazo. 'sem-prazo' não é uma faixa de idade — é
+   ausência de prazo — e por isso a matriz a mostra numa linha separada, fora
+   das três faixas, para que as três somem o total em aberto.
+   Tarefa fechada não entra em faixa nenhuma — ela não está mais no backlog. */
 
-export const FAIXAS_AGING = ['0-30', '31-90', '>90', 'sem-prazo'] as const
+/* as três faixas de IDADE: somam exatamente as tarefas em aberto */
+export const FAIXAS_AGING = ['0-30', '31-90', '>90'] as const
 export type FaixaAging = (typeof FAIXAS_AGING)[number]
 
-export const ROTULO_FAIXA: Record<FaixaAging, string> = {
+export const ROTULO_FAIXA: Record<string, string> = {
   '0-30': '0 a 30 dias',
   '31-90': '31 a 90 dias',
   '>90': 'mais de 90 dias',
@@ -424,9 +428,10 @@ export const STATUS_ABERTOS = [
 
 export function faixaDaTarefa(t: Tarefa): FaixaAging {
   if (!t.aberta) return '0-30'
-  const semPrazo = t.faixa_aging === 'sem_prazo' || !t.prazo
-  if (semPrazo) return 'sem-prazo'
-  // a faixa gravada é a fonte; o cálculo local só cobre registro antigo
+  /* 'sem-prazo' só para registro gravado antes de 25/11/2026, quando a
+     ingestão ainda escondia a idade das tarefas sem prazo. A idade manda:
+     uma tarefa aberta há 200 dias e sem prazo é '>90', e o semáforo âmbar
+     já diz que ela não tem prazo. */
   if (t.faixa_aging === '>90') return '>90'
   if (t.faixa_aging === '31-90') return '31-90'
   if (t.faixa_aging === '0-30') return '0-30'

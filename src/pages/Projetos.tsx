@@ -150,9 +150,14 @@ function AgingEStatus({ abertas }: { abertas: Tarefa[] }) {
   const faixas = useMemo(() => {
     const conta = { '0-30': 0, '31-90': 0, '>90': 0, sem_prazo: 0 }
     for (const t of abertas) {
-      const f = (t.faixa_aging || '') as keyof typeof conta
-      if (f in conta) conta[f]++
-      else if (!t.prazo) conta.sem_prazo++
+      /* A faixa de idade cobre TODA tarefa aberta, com ou sem prazo — mesma
+         regra da ingestão desde 25/11/2026. "Sem prazo" não é idade: é
+         ausência de prazo, então sai da coluna `prazo` e é mostrado à parte.
+         Se entrasse na soma das faixas, as três barras somariam mais que o
+         total em aberto e a tela mentiria na porcentagem. */
+      if (!t.prazo) conta.sem_prazo++
+      const f = t.faixa_aging
+      if (f === '0-30' || f === '31-90' || f === '>90') conta[f]++
       else if ((t.aging_dias || 0) <= 30) conta['0-30']++
       else if ((t.aging_dias || 0) <= 90) conta['31-90']++
       else conta['>90']++
@@ -175,14 +180,13 @@ function AgingEStatus({ abertas }: { abertas: Tarefa[] }) {
   const total = abertas.length
 
   const LINHAS: {
-    chave: keyof typeof faixas
+    chave: '0-30' | '31-90' | '>90'
     rotulo: string
     tom: 'verde' | 'ambar' | 'vermelho'
   }[] = [
     { chave: '0-30', rotulo: 'até 30 dias', tom: 'verde' },
     { chave: '31-90', rotulo: '31 a 90 dias', tom: 'ambar' },
     { chave: '>90', rotulo: 'acima de 90 dias', tom: 'vermelho' },
-    { chave: 'sem_prazo', rotulo: 'sem prazo', tom: 'ambar' },
   ]
 
   return (
@@ -226,6 +230,15 @@ function AgingEStatus({ abertas }: { abertas: Tarefa[] }) {
             })}
           </div>
         )}
+        {total > 0 ? (
+          <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+            As três faixas somam as {numero(total)} tarefas abertas. Dessas,{' '}
+            <strong className="font-semibold text-amber-700">
+              {numero(faixas.sem_prazo)} estão sem prazo definido
+            </strong>{' '}
+            — entram na faixa pela idade e aparecem em âmbar no semáforo.
+          </p>
+        ) : null}
       </div>
 
       <div>

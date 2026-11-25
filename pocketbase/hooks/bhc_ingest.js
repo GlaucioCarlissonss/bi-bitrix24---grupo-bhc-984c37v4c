@@ -180,9 +180,13 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       var aging = cr !== null ? hojeDia - diaLocal(cr) : null
       var faixa = ''
       if (aberta) {
-        // tarefa aberta SEM prazo nao some: vai para 'sem_prazo'
-        if (pz === null) faixa = 'sem_prazo'
-        else if (aging === null || aging <= 30) faixa = '0-30'
+        // IDADE VALE PARA TODA TAREFA ABERTA, COM OU SEM PRAZO (corrigido 2026-11-25).
+        // Antes o `pz === null` vinha primeiro e jogava tarefa sem prazo em
+        // 'sem_prazo' ANTES de olhar a idade: 17 abertas com mais de 90 dias
+        // ficavam fora de qualquer faixa (medido: gravado 69/9/71 contra o real
+        // 71/17/88 em 176 abertas). 'sem prazo' nao e idade — e ausencia de
+        // prazo, e passa a ser contado a parte pela coluna prazo (ver o snapshot).
+        if (aging === null || aging <= 30) faixa = '0-30'
         else if (aging <= 90) faixa = '31-90'
         else faixa = '>90'
       }
@@ -419,8 +423,8 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
         var lAging = lCr !== null ? hojeDia - diaLocal(lCr) : 0
         var lFaixa = ''
         if (lAberta) {
-          if (lPz === null) lFaixa = 'sem_prazo'
-          else if (lAging <= 30) lFaixa = '0-30'
+          // mesma regra da ingestao: idade vale para toda aberta, com ou sem prazo
+          if (lAging <= 30) lFaixa = '0-30'
           else if (lAging <= 90) lFaixa = '31-90'
           else lFaixa = '>90'
         }
@@ -481,10 +485,12 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           abertas++
           if (s.status === 2 || s.status === 3 || s.status === 4) wip++
           if (s.reaberta) reab++
-          if (s.faixa === 'sem_prazo') sp++
-          else if (s.faixa === '0-30') a30++
+          // 'sem prazo' vem da COLUNA prazo, nunca da faixa de idade: a faixa
+          // agora cobre toda tarefa aberta, entao somar as tres = abertas.
+          if (s.prazo === null) sp++
+          if (s.faixa === '0-30') a30++
           else if (s.faixa === '31-90') a90++
-          else a900++
+          else if (s.faixa === '>90') a900++
           if (!s.temDescricao) semDesc++
           if (s.parada > 30) paradas++
           porResp[String(s.respId)] = (porResp[String(s.respId)] || 0) + 1

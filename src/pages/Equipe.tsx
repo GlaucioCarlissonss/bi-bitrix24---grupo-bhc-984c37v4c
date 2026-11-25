@@ -1,207 +1,156 @@
-/* Equipe: carga por responsável, com foco em quem concentra a fila. */
-import { useEffect, useMemo, useState } from 'react'
-import { Users } from 'lucide-react'
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip as ReTooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { Procedencia, SemDados } from '@/components/EstadoVazio'
-import { type Projeto, type Tarefa, cargas, carregarDados, coletadoEm, numero, pct } from '@/lib/bi'
+/* Equipe: quem está com a fila. Concentração de carga é risco operacional. */
+import { useMemo } from 'react'
+import { useDados } from '@/hooks/useDados'
+import { cargas, coletadoEm, dataHora, numero, pct, resumir } from '@/lib/bi'
+import { BarraTom, Etiqueta, Numero, Secao, Tabela, Vazio } from '@/components/bi/pecas'
 
 export default function Equipe() {
-  const [tarefas, setTarefas] = useState<Tarefa[]>([])
-  const [projetos, setProjetos] = useState<Projeto[]>([])
-  const [logs, setLogs] = useState<{ id: string; iniciado_em: string }[]>([])
-  const [projeto, setProjeto] = useState('todos')
-  const [carregando, setCarregando] = useState(true)
-  const [erro, setErro] = useState<string | null>(null)
+  const { dados, erro, carregando } = useDados()
 
-  useEffect(() => {
-    ;(async () => {
-      try {
-        const d = await carregarDados()
-        setTarefas(d.tarefas)
-        setProjetos(d.projetos)
-        setLogs(d.logs as typeof logs)
-      } catch (e) {
-        setErro(String(e))
-      } finally {
-        setCarregando(false)
-      }
-    })()
-  }, [])
-
-  const filtradas = useMemo(
-    () =>
-      projeto === 'todos' ? tarefas : tarefas.filter((t) => String(t.projeto_group_id) === projeto),
-    [tarefas, projeto],
+  const lista = useMemo(
+    () => (dados ? cargas(dados.tarefas).sort((a, b) => b.abertas - a.abertas) : []),
+    [dados],
   )
+  const abertasTotal = useMemo(
+    () => (dados ? dados.tarefas.filter((t) => t.aberta).length : 0),
+    [dados],
+  )
+  const resumo = useMemo(() => resumir(dados?.tarefas || []), [dados])
+  const quando = dados ? coletadoEm(dados.tarefas, dados.logs, dados.projetos) : null
 
-  const lista = useMemo(() => cargas(filtradas).sort((a, b) => b.abertas - a.abertas), [filtradas])
-  const abertasTotal = useMemo(() => filtradas.filter((t) => t.aberta).length, [filtradas])
-
-  const concentracao = useMemo(() => {
-    if (!lista.length || !abertasTotal) return null
-    return Math.round((lista[0].abertas / abertasTotal) * 1000) / 10
-  }, [lista, abertasTotal])
-
-  const coletado = coletadoEm(tarefas, logs as never, projetos)
-
-  if (carregando) {
+  if (carregando) return <div className="h-56 animate-pulse rounded-xl border bg-white" />
+  if (erro)
     return (
-      <main className="mx-auto max-w-7xl px-4 py-16 text-center text-sm text-muted-foreground">
-        Carregando…
-      </main>
+      <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        {erro}
+      </div>
     )
-  }
+  if (!dados) return null
 
-  if (tarefas.length === 0) {
+  if (!dados.tarefas.length) {
     return (
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <SemDados
+      <Secao titulo="Equipe" explicacao="Carga por responsável">
+        <Vazio
           titulo="Aguardando a primeira sincronização"
-          descricao="A carga por responsável aparece depois que as tarefas do Bitrix chegam ao painel."
-          erro={erro}
+          explicacao="A carga por pessoa aparece aqui depois que as tarefas do Bitrix24 chegam ao painel. Sem coleta, não há número — nem zero."
         />
-      </main>
+      </Secao>
     )
   }
+
+  const maior = lista[0]
+  const concentracao = abertasTotal ? Math.round((maior.abertas / abertasTotal) * 1000) / 10 : null
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">Equipe</h1>
-          <p className="text-sm text-muted-foreground">
-            Quem está com a fila: {numero(abertasTotal)} tarefas abertas no filtro
-            {concentracao !== null && ` · ${lista[0].nome} concentra ${pct(concentracao)}`}
-          </p>
+    <div className="space-y-3">
+      {concentracao !== null && concentracao >= 40 ? (
+        <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs leading-relaxed text-red-800 sm:text-sm">
+          <strong>Risco de pessoa única:</strong> {maior.nome} responde por {pct(concentracao)} das
+          tarefas abertas ({maior.abertas} de {abertasTotal}). Se essa pessoa sair de férias ou
+          adoecer, a fila para.
         </div>
-        <div className="w-56">
-          <Select value={projeto} onValueChange={setProjeto}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os projetos</SelectItem>
-              {projetos.map((p) => (
-                <SelectItem key={p.group_id} value={String(p.group_id)}>
-                  {p.nome}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
+        <Numero rotulo="Pessoas com fila" valor={lista.filter((c) => c.abertas > 0).length} />
+        <Numero rotulo="Abertas no total" valor={abertasTotal} />
+        <Numero rotulo="Maior fila" valor={maior.abertas} detalhe={maior.nome} tom="vermelho" />
+        <Numero
+          rotulo="Concentração"
+          valor={concentracao}
+          sufixo="%"
+          tom={concentracao >= 40 ? 'vermelho' : 'neutro'}
+        />
       </div>
 
-      {concentracao !== null && concentracao >= 50 && (
-        <div className="mb-4 rounded-md border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-900">
-          <strong>Risco de pessoa única:</strong> {lista[0].nome} responde por {pct(concentracao)}{' '}
-          das tarefas abertas ({lista[0].abertas} de {abertasTotal}). Se essa pessoa sair de férias
-          ou adoecer, a operação para.
-        </div>
-      )}
-
-      <Card className="mb-5">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Users className="h-4 w-4" /> Carga por responsável
-          </CardTitle>
-          <CardDescription>Abertas e vencidas — as 10 maiores filas</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={lista.slice(0, 10)} layout="vertical" margin={{ left: 24 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="nome" width={140} tick={{ fontSize: 11 }} />
-                <ReTooltip />
-                <Legend />
-                <Bar dataKey="abertas" name="Abertas" fill="#0F172A" radius={[0, 4, 4, 0]} />
-                <Bar dataKey="vencidas" name="Vencidas" fill="#DC2626" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Detalhe por pessoa</CardTitle>
-          <CardDescription>Ordenado por fila aberta</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="overflow-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Responsável</TableHead>
-                  <TableHead className="text-right">Abertas</TableHead>
-                  <TableHead className="text-right">% da fila</TableHead>
-                  <TableHead className="text-right">Vencidas</TableHead>
-                  <TableHead className="text-right">&gt;90 dias</TableHead>
-                  <TableHead className="text-right">Sem prazo</TableHead>
-                  <TableHead className="text-right">Concluídas 30d</TableHead>
-                  <TableHead className="text-right">Idade mediana</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lista.map((c) => (
-                  <TableRow key={c.id}>
-                    <TableCell className="font-medium">
-                      {c.nome}
-                      {concentracao !== null && c.id === lista[0].id && abertasTotal > 0 && (
-                        <Badge variant="destructive" className="ml-2">
-                          maior fila
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">{c.abertas}</TableCell>
-                    <TableCell className="text-right text-muted-foreground">
-                      {pct(
-                        abertasTotal ? Math.round((c.abertas / abertasTotal) * 1000) / 10 : null,
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right text-red-600">{c.vencidas}</TableCell>
-                    <TableCell className="text-right">{c.acima90}</TableCell>
-                    <TableCell className="text-right">{c.semPrazo}</TableCell>
-                    <TableCell className="text-right">{c.fechadas30}</TableCell>
-                    <TableCell className="text-right">
-                      {c.idadeMediana === null ? '—' : `${numero(c.idadeMediana, 0)} d`}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Procedencia coletadoEm={coletado} />
-    </main>
+      <Secao
+        titulo="Carga por responsável"
+        explicacao="Quem tem mais tarefa aberta, quanto disso já venceu e há quanto tempo está parado. Ordenado pela fila."
+        quando={quando ? dataHora(quando) : null}
+      >
+        <Tabela>
+          <thead>
+            <tr>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Responsável
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Abertas
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                % da fila
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Vencidas
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                +90 dias
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Sem prazo
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Concluídas 30d
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Idade mediana
+              </th>
+              <th className="sticky top-0 z-10 border-b bg-card px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Composição
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lista.map((c) => (
+              <tr key={c.id} className="border-b last:border-0">
+                <td className="px-2 py-2 text-sm font-medium">
+                  <span className="inline-flex items-center gap-1.5">
+                    {c.nome}
+                    {c.id === maior.id && c.abertas > 1 ? (
+                      <Etiqueta tom="vermelho">maior fila</Etiqueta>
+                    ) : null}
+                  </span>
+                </td>
+                <td className="px-2 py-2 text-right text-sm tabular-nums">{numero(c.abertas)}</td>
+                <td className="px-2 py-2 text-right text-xs tabular-nums text-muted-foreground">
+                  {pct(abertasTotal ? Math.round((c.abertas / abertasTotal) * 1000) / 10 : null)}
+                </td>
+                <td className="px-2 py-2 text-right text-sm tabular-nums text-red-600">
+                  {numero(c.vencidas)}
+                </td>
+                <td className="px-2 py-2 text-right text-xs tabular-nums">{numero(c.acima90)}</td>
+                <td className="px-2 py-2 text-right text-xs tabular-nums">{numero(c.semPrazo)}</td>
+                <td className="px-2 py-2 text-right text-xs tabular-nums">
+                  {numero(c.fechadas30)}
+                </td>
+                <td className="px-2 py-2 text-right text-xs tabular-nums">
+                  {c.idadeMediana === null ? '—' : `${numero(c.idadeMediana, 0)} d`}
+                </td>
+                <td className="px-2 py-2">
+                  <div className="w-24">
+                    <BarraTom
+                      partes={[
+                        { valor: Math.max(0, c.vencidas), tom: 'vermelho', rotulo: 'vencidas' },
+                        { valor: Math.max(0, c.semPrazo), tom: 'ambar', rotulo: 'sem prazo' },
+                        {
+                          valor: Math.max(0, c.abertas - c.vencidas - c.semPrazo),
+                          tom: 'verde',
+                          rotulo: 'em dia',
+                        },
+                      ]}
+                    />
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </Tabela>
+        <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
+          {numero(resumo.abertas)} tarefas abertas, {numero(resumo.vencidas)} com prazo vencido e{' '}
+          {numero(resumo.semPrazo)} sem prazo definido. A barra de composição usa a mesma cor do
+          resto do painel: vermelho atrasado, âmbar sem prazo, verde em dia.
+        </p>
+      </Secao>
+    </div>
   )
 }

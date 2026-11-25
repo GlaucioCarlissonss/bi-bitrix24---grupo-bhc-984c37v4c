@@ -1,57 +1,53 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+/* Rotas do painel. O conteúdo traz título de tarefa que pode conter nome de paciente:
+   nada abre sem sessão, por isso toda rota de tela fica dentro do Protegido. */
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
 import { Toaster as Sonner } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import Painel from './pages/Painel'
-import Projetos from './pages/Projetos'
-import Equipe from './pages/Equipe'
-import Coletas from './pages/Coletas'
-import EnviarDados from './pages/EnviarDados'
-import Entrar from './pages/Entrar'
-import NotFound from './pages/NotFound'
-import Layout from './components/Layout'
-import { useSessao } from './lib/auth'
+import Layout from '@/components/Layout'
+import Entrar from '@/pages/Entrar'
+import Painel from '@/pages/Painel'
+import Projetos from '@/pages/Projetos'
+import Equipe from '@/pages/Equipe'
+import Coletas from '@/pages/Coletas'
+import EnviarDados from '@/pages/EnviarDados'
+import Acessos from '@/pages/Acessos'
+import NotFound from '@/pages/NotFound'
+import { useSessao } from '@/lib/auth'
 
-/* IMPORTANTE: as telas mostram título de tarefa, que pode conter nome de paciente.
-   Sem sessão válida, nenhuma rota interna renderiza — cai na tela de entrada. */
-function App() {
+function Protegido({ children }: { children: React.ReactNode }) {
   const usuario = useSessao()
-
-  if (!usuario) {
-    return (
-      <BrowserRouter>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
-          <Routes>
-            <Route path="/entrar" element={<Entrar />} />
-            <Route path="*" element={<Navigate to="/entrar" replace />} />
-          </Routes>
-        </TooltipProvider>
-      </BrowserRouter>
-    )
-  }
-
-  return (
-    <BrowserRouter>
-      <TooltipProvider>
-        <Toaster />
-        <Sonner />
-        <Routes>
-          <Route element={<Layout />}>
-            <Route path="/" element={<Painel />} />
-            <Route path="/projetos" element={<Projetos />} />
-            <Route path="/projetos/:group" element={<Projetos />} />
-            <Route path="/equipe" element={<Equipe />} />
-            <Route path="/coletas" element={<Coletas />} />
-            <Route path="/enviar" element={<EnviarDados />} />
-            <Route path="/entrar" element={<Navigate to="/" replace />} />
-          </Route>
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-      </TooltipProvider>
-    </BrowserRouter>
-  )
+  const local = useLocation()
+  if (!usuario) return <Navigate to="/entrar" replace state={{ de: local.pathname }} />
+  return <>{children}</>
 }
+
+const App = () => (
+  <BrowserRouter>
+    <TooltipProvider>
+      <Toaster />
+      <Sonner />
+      <Routes>
+        <Route path="/entrar" element={<Entrar />} />
+        <Route
+          element={
+            <Protegido>
+              <Layout />
+            </Protegido>
+          }
+        >
+          <Route path="/" element={<Painel />} />
+          <Route path="/projetos" element={<Projetos />} />
+          <Route path="/projetos/:group" element={<Projetos />} />
+          <Route path="/equipe" element={<Equipe />} />
+          <Route path="/atualizacoes" element={<Coletas />} />
+          <Route path="/enviar" element={<EnviarDados />} />
+          <Route path="/acessos" element={<Acessos />} />
+        </Route>
+        <Route path="*" element={<NotFound />} />
+      </Routes>
+    </TooltipProvider>
+  </BrowserRouter>
+)
 
 export default App

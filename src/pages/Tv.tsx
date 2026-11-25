@@ -295,6 +295,19 @@ export default function Tv() {
     }
   }, [chaveEfetiva])
 
+  /* O selo "Criado com o Skip" é um elemento FIXO da plataforma no canto
+     inferior direito. Numa TV de parede ele é ruído e, medido em 1366x768,
+     chegava a encostar na última linha do card de risco (98x2 px de área
+     comum). Some enquanto esta tela está montada — e volta ao sair, porque a
+     tela de TV não pode alterar as outras páginas do painel. */
+  useEffect(() => {
+    const selos = Array.from(
+      document.querySelectorAll<HTMLElement>('.skip-badge, [id="skip-badge"]'),
+    )
+    selos.forEach((s) => (s.style.display = 'none'))
+    return () => selos.forEach((s) => (s.style.display = ''))
+  }, [])
+
   // relógio de 1 s: move "lido há Ns", a hora da parede e o frescor do dado
   useEffect(() => {
     let t: number

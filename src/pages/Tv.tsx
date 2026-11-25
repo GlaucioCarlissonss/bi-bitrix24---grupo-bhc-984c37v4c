@@ -462,12 +462,16 @@ export default function Tv() {
         limparRetomada()
         retomada.current = window.setTimeout(() => setPausa('nenhuma'), RETOMADA_MS)
       } else if (ev.key === ' ' || ev.key === 'Spacebar') {
-        // espaço é pausa EXPLÍCITA: quem aperta quer a tela parada, e a TV não
-        // volta sozinha por cima dessa decisão. Também cancela a retomada
-        // automática de uma navegação manual anterior.
+        /* Espaço é pausa/retomada EXPLÍCITA e vale nos dois estados de pausa:
+           apertar espaço com a TV parada por navegação manual RETOMA. Antes
+           esta linha trocava 'manual' por 'explicita' e a tela continuava
+           parada — quem apertava espaço uma vez depois de uma seta precisava
+           apertar duas. Só o estado 'nenhuma' (rodando) vai para pausado; pausa
+           por qualquer motivo volta para 'nenhuma'. Também cancela a retomada
+           automática, para a TV não retomar por cima de quem pausou de propósito. */
         ev.preventDefault()
         limparRetomada()
-        setPausa((p) => (p === 'explicita' ? 'nenhuma' : 'explicita'))
+        setPausa((p) => (p === 'nenhuma' ? 'explicita' : 'nenhuma'))
       }
     }
     window.addEventListener('keydown', aoTeclar)
@@ -626,9 +630,22 @@ export default function Tv() {
       >
         {!dados ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">
-            <p className="font-semibold text-slate-400" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
-              Lendo o painel…
-            </p>
+            {/* Sem número nenhum E com falhas: a tela não pode dizer "lendo…"
+                para sempre, isso é a mentira por omissão. Diz o que aconteceu e
+                que o rodízio segue — os outros slides continuam legíveis. */}
+            <div className="text-center">
+              <p className="font-semibold text-slate-300" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
+                {falhas > 0
+                  ? `Não consegui ler ${ehGeral ? 'a visão geral' : 'este projeto'}`
+                  : 'Lendo o painel…'}
+              </p>
+              {falhas > 0 ? (
+                <p className="mt-2 text-slate-400" style={{ fontSize: fs(2, 0.9, 1.4) }}>
+                  {falhas} tentativa(s) sem resposta · a TV segue para os outros slides e volta a
+                  tentar em até 30 segundos
+                </p>
+              ) : null}
+            </div>
           </div>
         ) : dados.vazio ? (
           /* vazio honesto: zero número é diferente de "ainda não coletamos" */
@@ -687,11 +704,12 @@ export default function Tv() {
             className="ml-[0.6vw] font-semibold uppercase text-slate-500"
             style={{ fontSize: fs(1.3, 0.6, 0.95), letterSpacing: '0.1em' }}
           >
+            {/* "espaço retoma" vale nos dois tipos de pausa: pausa explícita e
+                pausa por navegação manual (que retoma sozinha em 60 s). Dizer
+                só "pausado" deixaria o operador da TV sem saber como voltar. */}
             {pausa === 'nenhuma'
               ? `${indice + 1}/${slides.length}`
-              : pausa === 'explicita'
-                ? `${indice + 1}/${slides.length} · pausado (espaço retoma)`
-                : `${indice + 1}/${slides.length} · pausado`}
+              : `${indice + 1}/${slides.length} · pausado (espaço retoma)`}
           </span>
         </footer>
       ) : null}

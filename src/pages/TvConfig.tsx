@@ -61,6 +61,7 @@ export default function TvConfig() {
     serie: true,
     risco: true,
   })
+  const [segundos, setSegundos] = useState(20)
   const [chave, setChave] = useState('')
   const [temChave, setTemChave] = useState(false)
   const [carregando, setCarregando] = useState(true)
@@ -75,6 +76,7 @@ export default function TvConfig() {
     try {
       const r = await pb.send('/backend/v1/bhc-tv-config', { method: 'GET' })
       if (r?.blocos) setBlocos(r.blocos)
+      if (r?.segundos_slide) setSegundos(r.segundos_slide)
       setChave(r?.chave || '')
       setTemChave(!!r?.tem_chave)
     } catch (err: any) {
@@ -95,7 +97,7 @@ export default function TvConfig() {
     try {
       const r = await pb.send('/backend/v1/bhc-tv-config', {
         method: 'POST',
-        body: { blocos },
+        body: { blocos, segundos_slide: segundos },
       })
       if (!r?.ok) throw new Error(r?.mensagem || 'Não foi possível salvar.')
       setOk('Salvo. A TV aplica na próxima leitura, em até 30 segundos.')
@@ -142,7 +144,7 @@ export default function TvConfig() {
     <div className="space-y-3">
       <Secao
         titulo="Modo TV"
-        explicacao="Uma tela para a televisão da parede: número grande, sem tabela, para ler de 3 a 5 metros. A TV não pede senha — usa um endereço com chave só de leitura, que devolve apenas número agregado, nunca título de tarefa."
+        explicacao="Uma tela para a televisão da parede: número grande, sem tabela, para ler de 3 a 5 metros. A TV não pede senha — usa um endereço com chave só de leitura, que devolve apenas número agregado, nunca título de tarefa. Ela alterna sozinha entre a visão geral e uma visão por projeto."
         acao={
           endereco ? (
             <a
@@ -201,8 +203,61 @@ export default function TvConfig() {
       </Secao>
 
       <Secao
+        titulo="Rodízio de slides"
+        explicacao="A TV mostra a visão geral e depois uma visão por projeto, alternando sozinha. Aqui você escolhe por quanto tempo cada slide fica na tela."
+      >
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-3">
+            <div>
+              <label htmlFor="segundos-slide" className="text-[11px] font-medium text-slate-600">
+                Segundos por slide
+              </label>
+              <input
+                id="segundos-slide"
+                type="number"
+                min={10}
+                max={600}
+                step={5}
+                value={segundos}
+                onChange={(e) => setSegundos(Number(e.target.value))}
+                className="mt-1 block w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5 pb-1">
+              {[10, 15, 20, 30, 45, 60].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSegundos(s)}
+                  className={
+                    segundos === s
+                      ? 'rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-white'
+                      : 'rounded-lg border px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50'
+                  }
+                >
+                  {s}s
+                </button>
+              ))}
+            </div>
+          </div>
+          {segundos < 10 ? (
+            <p className="rounded-md border border-red-200 bg-red-50 px-2 py-1.5 text-xs text-red-700">
+              O mínimo é 10 segundos: abaixo disso a tela troca antes de o olho terminar de ler o
+              número grande.
+            </p>
+          ) : null}
+          <p className="text-[11px] leading-relaxed text-muted-foreground">
+            No teclado da TV: <strong className="text-slate-700">setas</strong> ou{' '}
+            <strong className="text-slate-700">PageUp/PageDown</strong> trocam de slide, e{' '}
+            <strong className="text-slate-700">espaço</strong> pausa e retoma. Ao navegar à mão o
+            rodízio para e volta sozinho depois de 60 segundos sem toque.
+          </p>
+        </div>
+      </Secao>
+
+      <Secao
         titulo="Blocos na tela"
-        explicacao="Marque o que aparece na televisão. Menos bloco é melhor: a TV precisa ser lida de longe, em segundos."
+        explicacao="Marque o que aparece na televisão — vale para todos os slides, a visão geral e cada projeto. Menos bloco é melhor: a TV precisa ser lida de longe, em segundos."
         acao={
           <button
             type="button"
@@ -253,7 +308,7 @@ export default function TvConfig() {
           <button
             type="button"
             onClick={salvar}
-            disabled={salvando || !algumLigado}
+            disabled={salvando || !algumLigado || segundos < 10 || segundos > 600}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
           >
             <MonitorPlay className="h-3.5 w-3.5" />

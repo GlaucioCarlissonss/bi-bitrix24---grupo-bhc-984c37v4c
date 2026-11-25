@@ -1,22 +1,42 @@
-/* MODO TV — gestão à vista, para uma televisão na parede.
+/* MODO TV — gestão à vista, para uma televisão na parede. CARROSSEL desde 25/11/2026.
  *
- * TRÊS DECISÕES QUE DEFINEM ESTA TELA:
+ * ESTRUTURA: o slide 1 é a visão geral (a tela que já estava provada, sem
+ * mudança de conteúdo) e os slides 2..N são uma visão POR PROJETO, lida de
+ * bhc_projetos — nunca de uma lista fixa aqui no código. Projeto novo entra no
+ * rodízio sozinho; projeto desativado sai.
+ *
+ * QUATRO DECISÕES QUE DEFINEM ESTA TELA:
  *
  * 1. ELA NÃO DIGITA SENHA. O endereço carrega uma chave só-leitura (?k=...),
  *    que a rota /backend/v1/bhc-tv valida no servidor. A tela nunca vê dado
  *    bruto: a rota devolve SÓ AGREGADO — não existe título de tarefa aqui,
  *    porque título de tarefa no Bitrix do cliente carrega nome de paciente.
- *    Com a chave errada ou ausente, aparece uma instrução calma, nunca um erro.
+ *    O slide de projeto só mostra nome de projeto, nome de responsável e
+ *    número. Com a chave errada ou ausente, aparece uma instrução calma,
+ *    nunca um erro técnico numa parede.
  *
- * 2. ELA NÃO PODE MENTIR. O selo de frescor do dado vem da IDADE DO DADO
- *    (coletado_em), não de "a tela está lendo": até 40 min o braço diz
- *    "ao vivo"; passou disso, âmbar "dado de HH:MM". E depois de 3 leituras
- *    sem resposta (ou 90 s sem ler) uma faixa vermelha SEM ATUALIZAR cobre o
- *    topo. TV travada e TV estável não podem ter a mesma cara.
+ * 2. ELA NÃO PODE MENTIR. O selo de frescor vem da IDADE DO DADO (coletado_em),
+ *    não de "a tela está lendo": até 40 min o braço diz "ao vivo"; passou
+ *    disso, âmbar "dado de HH:MM". E cada slide tem o SEU relógio de falha:
+ *    um projeto cuja leitura falhou 3 ciclos mostra a faixa vermelha SEM
+ *    ATUALIZAR com o número anterior — e o rodízio CONTINUA nos outros. Tela
+ *    em branco num corredor é indistinguível de TV desligada, e é exatamente o
+ *    que esta tela não faz: troca de slide sem recarregar a página, e falha de
+ *    um slide nunca apaga o que já estava legível.
  *
- * 3. O RELÓGIO DE 30 S É setTimeout NO FIM DA RESPOSTA, NUNCA setInterval.
+ * 3. O RODÍZIO NÃO RECARREGA. A troca de slide é estado de React no mesmo DOM:
+ *    sem navegação, sem F5, sem history. Recarregar a página numa TV sem
+ *    teclado é o caminho mais curto para uma tela preta.
+ *
+ * 4. O RELÓGIO DE 30 S É setTimeout NO FIM DA RESPOSTA, NUNCA setInterval.
  *    setInterval dispara de novo com a requisição anterior ainda pendente e,
- *    numa rede ruim, empilha pedidos até o navegador travar.
+ *    numa rede ruim, empilha pedidos até o navegador travar. O rodízio de
+ *    slides segue a mesma regra (setTimeout encadeado, um por vez).
+ *
+ * LEITURA POR SLIDE: cada ciclo pede o consolidado e, em paralelo, um pedido
+ * por projeto (?grupo=<gid>) com a MESMA estrutura de resposta. A conta é feita
+ * no servidor e a tela só desenha — é o que garante que o slide do projeto bata
+ * com /projetos/331, em vez de existirem duas definições de "vencida".
  *
  * LAYOUT — CORRIGIDO EM 2026-11-25 (o print da tela do Glaucio):
  *    A versão anterior punha o conteúdo de cada card num flex com
@@ -36,7 +56,7 @@
  *    Nada aqui pode ser medido "no olho": scripts/medir_tv.py confere
  *    scrollHeight == innerHeight e caixa de todo texto contida no card dele.
  */
-import { Children, useCallback, useEffect, useRef, useState } from 'react'
+import { Children, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -49,24 +69,36 @@ const IDADE_MAXIMA_MS = CICLO_MS * LIMITE_FALHAS
    Acima disso o número existe, mas não é "ao vivo" — e chamar de ao vivo o que
    tem uma hora de idade é a mentira que esta tela existe para não contar. */
 const FRESCO_MS = 40 * 60 * 1000
+/* Retomada do rodízio depois de alguém mexer no teclado. É a rede de proteção
+   contra a TV ficar parada num slide porque um visitante apertou a seta: sem
+   isso, a parede congela e ninguém percebe que congelou. */
+const RETOMADA_MS = 60000
+const SEGUNDOS_PADRAO = 20
+const SEGUNDOS_MINIMO = 10
 const TZ = 'America/Sao_Paulo'
 
 type Bloco = 'numeros' | 'aging' | 'carga' | 'serie' | 'risco'
+
+type Numeros = {
+  abertas: number
+  vencidas: number
+  sem_prazo: number
+  acima90: number
+  em_dia: number
+  aderencia: number | null
+  base_aderencia: number
+}
 
 type Agregados = {
   ok: boolean
   gerado_em: string
   coletado_em: string | null
+  grupo: number | null
+  projeto_nome: string
+  segundos_slide: number
   blocos: Record<Bloco, boolean>
-  numeros: {
-    abertas: number
-    vencidas: number
-    sem_prazo: number
-    acima90: number
-    em_dia: number
-    aderencia: number | null
-    base_aderencia: number
-  }
+  projetos: { group_id: number; nome: string; abertas: number; vencidas: number; acima90: number }[]
+  numeros: Numeros
   aging: { faixa: string; rotulo: string; total: number; tom: string }[]
   aging_sem_idade?: number
   carga: { nome: string; abertas: number; vencidas: number }[]
@@ -75,7 +107,17 @@ type Agregados = {
   serie: { data: string; abertas: number }[]
   risco: { texto: string; tom: string }[]
   vazio: boolean
+  total_recorte: number
 }
+
+/* Um slide guarda o próprio estado: se o pedido dele falhar, ele continua
+   desenhando o dado anterior com a idade dele ao lado — em vez de sumir da
+   tela e deixar a parede preta. */
+type EstadoSlide = { dados: Agregados | null; lidoEm: number | null; falhas: number }
+
+type Slide =
+  | { tipo: 'geral'; chave: 'g' }
+  | { tipo: 'projeto'; chave: string; gid: number; nome: string }
 
 /* O servidor grava data em UTC sem o Z ("2026-11-25 17:40:00"). Lida direto,
    o navegador a interpreta como hora local e a TV mostra 3 h a menos. */
@@ -196,17 +238,23 @@ function Instrucao({ titulo, texto }: { titulo: string; texto: string }) {
 export default function Tv() {
   const [params] = useSearchParams()
   const chave = (params.get('k') || '').trim()
-  const [dados, setDados] = useState<Agregados | null>(null)
-  const [lidoEm, setLidoEm] = useState<number | null>(null)
-  const [falhas, setFalhas] = useState(0)
+
+  /* Estado POR SLIDE. A chave 'g' é o consolidado; 'p<gid>' é um projeto.
+     Guardar junto (e não num estado só) é o que permite a um projeto falhar
+     sem contaminar o slide seguinte. */
+  const [porSlide, setPorSlide] = useState<Record<string, EstadoSlide>>({})
   const [motivoChave, setMotivoChave] = useState<'ok' | 'invalida' | 'servidor'>('ok')
   const [aoVivo, setAoVivo] = useState(false)
   const [agora, setAgora] = useState(Date.now())
+  const [indice, setIndice] = useState(0)
+  const [pausa, setPausa] = useState<'nenhuma' | 'manual' | 'explicita'>('nenhuma')
 
   const vivo = useRef(true)
   const timer = useRef<number | null>(null)
   const lendo = useRef(false)
   const pendente = useRef(false)
+  const pausaRef = useRef<'nenhuma' | 'manual' | 'explicita'>('nenhuma')
+  pausaRef.current = pausa
 
   /* A chave fica também no armazenamento da TV: se o navegador da televisão
      reabrir no endereço base (sem ?k=), ela continua funcionando. Isso não
@@ -232,6 +280,30 @@ export default function Tv() {
     }, ms)
   }, [])
 
+  const gravar = useCallback((alvo: string, dados: Agregados) => {
+    setPorSlide((atual) => ({
+      ...atual,
+      [alvo]: { dados, lidoEm: Date.now(), falhas: 0 },
+    }))
+  }, [])
+
+  /* Falha de um slide NÃO apaga o que estava na tela: incrementa o contador e
+     mantém o dado e a hora da última leitura boa. Depois de LIMITE_FALHAS o
+     slide mostra a faixa vermelha, e o rodízio continua. */
+  const falhar = useCallback((alvo: string) => {
+    setPorSlide((atual) => {
+      const antes = atual[alvo]
+      return {
+        ...atual,
+        [alvo]: {
+          dados: antes?.dados ?? null,
+          lidoEm: antes?.lidoEm ?? null,
+          falhas: (antes?.falhas ?? 0) + 1,
+        },
+      }
+    })
+  }, [])
+
   const ciclo = useCallback(async () => {
     if (!chaveEfetiva || parar.current) return
     if (lendo.current) {
@@ -239,15 +311,30 @@ export default function Tv() {
       return
     }
     lendo.current = true
+    const q = `k=${encodeURIComponent(chaveEfetiva)}`
     let espera = CICLO_MS
     try {
-      const r = await pb.send(`/backend/v1/bhc-tv?k=${encodeURIComponent(chaveEfetiva)}`, {
-        method: 'GET',
-      })
+      // 1) consolidado — dele sai a lista de projetos do rodízio
+      const geral = (await pb.send(`/backend/v1/bhc-tv?${q}`, { method: 'GET' })) as Agregados
       if (!vivo.current) return
-      setDados(r as Agregados)
-      setLidoEm(Date.now())
-      setFalhas(0)
+      gravar('g', geral)
+
+      // 2) um pedido por projeto, EM PARALELO. allSettled: um projeto fora do
+      //    ar não pode derrubar os outros slides do rodízio.
+      const grupos = (geral?.projetos || [])
+        .map((p) => Number(p?.group_id))
+        .filter((n) => Number.isFinite(n))
+      if (grupos.length) {
+        const respostas = await Promise.allSettled(
+          grupos.map((g) => pb.send(`/backend/v1/bhc-tv?${q}&grupo=${g}`, { method: 'GET' })),
+        )
+        if (!vivo.current) return
+        respostas.forEach((r, i) => {
+          const g = grupos[i]
+          if (r.status === 'fulfilled') gravar(`p${g}`, r.value as Agregados)
+          else falhar(`p${g}`)
+        })
+      }
     } catch (err: any) {
       if (!vivo.current) return
       const status = err?.status ?? err?.response?.status ?? 0
@@ -266,7 +353,8 @@ export default function Tv() {
         setMotivoChave('servidor')
         return
       }
-      setFalhas((f) => f + 1)
+      // o consolidado falhou: é ele que comanda o relógio de frescor da TV
+      falhar('g')
       // rede caindo: tenta de novo mais cedo, mas nunca em rajada
       espera = Math.min(CICLO_MS, 10000)
     } finally {
@@ -280,7 +368,7 @@ export default function Tv() {
         }
       }
     }
-  }, [chaveEfetiva, agendar])
+  }, [chaveEfetiva, agendar, gravar, falhar])
 
   // o ciclo é recursivo: o ref evita depender do próprio useCallback no agendamento
   const cicloRef = useRef(ciclo)
@@ -323,6 +411,85 @@ export default function Tv() {
 
   useRealtime('bhc_sync_log', aoEvento, !!chaveEfetiva, setAoVivo)
 
+  const geral = porSlide['g']?.dados ?? null
+
+  /* ---- lista de slides: 1 geral + 1 por projeto ativo, vinda do servidor ---- */
+  const projetos = geral?.projetos
+  const slides: Slide[] = useMemo(() => {
+    const base: Slide[] = [{ tipo: 'geral', chave: 'g' }]
+    for (const p of projetos || []) {
+      base.push({ tipo: 'projeto', chave: `p${p.group_id}`, gid: p.group_id, nome: p.nome })
+    }
+    return base
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(projetos || [])])
+
+  // se um projeto sair da lista, o índice atual não pode apontar para o vazio
+  useEffect(() => {
+    if (indice > slides.length - 1) setIndice(0)
+  }, [slides.length, indice])
+
+  const atual = slides[Math.min(indice, slides.length - 1)]
+  const estado = porSlide[atual?.chave || 'g'] || { dados: null, lidoEm: null, falhas: 0 }
+  const dados = estado.dados
+  const lidoEm = estado.lidoEm
+  const falhas = estado.falhas
+
+  /* ---- teclado: setas, PageUp/PageDown, espaço ---- */
+  const retomada = useRef<number | null>(null)
+  const limparRetomada = () => {
+    if (retomada.current) window.clearTimeout(retomada.current)
+    retomada.current = null
+  }
+  const irPara = useCallback((novo: number, total: number) => {
+    if (total <= 0) return
+    setIndice(((novo % total) + total) % total)
+  }, [])
+
+  useEffect(() => {
+    function aoTeclar(ev: KeyboardEvent) {
+      const total = slides.length
+      if (ev.key === 'ArrowRight' || ev.key === 'PageDown') {
+        ev.preventDefault()
+        irPara(indice + 1, total)
+        setPausa('manual')
+        limparRetomada()
+        retomada.current = window.setTimeout(() => setPausa('nenhuma'), RETOMADA_MS)
+      } else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') {
+        ev.preventDefault()
+        irPara(indice - 1, total)
+        setPausa('manual')
+        limparRetomada()
+        retomada.current = window.setTimeout(() => setPausa('nenhuma'), RETOMADA_MS)
+      } else if (ev.key === ' ' || ev.key === 'Spacebar') {
+        // espaço é pausa EXPLÍCITA: quem aperta quer a tela parada, e a TV não
+        // volta sozinha por cima dessa decisão. Também cancela a retomada
+        // automática de uma navegação manual anterior.
+        ev.preventDefault()
+        limparRetomada()
+        setPausa((p) => (p === 'explicita' ? 'nenhuma' : 'explicita'))
+      }
+    }
+    window.addEventListener('keydown', aoTeclar)
+    return () => window.removeEventListener('keydown', aoTeclar)
+  }, [indice, slides.length, irPara])
+
+  useEffect(() => () => limparRetomada(), [])
+
+  /* ---- rodízio ---- */
+  const segundos = Math.max(
+    SEGUNDOS_MINIMO,
+    Number(dados?.segundos_slide || geral?.segundos_slide || SEGUNDOS_PADRAO) || SEGUNDOS_PADRAO,
+  )
+  useEffect(() => {
+    if (pausa !== 'nenhuma') return
+    if (slides.length < 2) return
+    const t = window.setTimeout(() => setIndice((i) => (i + 1) % slides.length), segundos * 1000)
+    return () => window.clearTimeout(t)
+    // depende do ÍNDICE de propósito: cada troca (automática ou manual) reinicia
+    // a contagem, e a chegada de dado novo NÃO reinicia — dado novo não é slide novo.
+  }, [indice, pausa, segundos, slides.length])
+
   if (!chaveEfetiva) {
     return (
       <Instrucao
@@ -349,13 +516,15 @@ export default function Tv() {
   }
 
   const n = dados?.numeros
-  const blocos = dados?.blocos
+  const blocos = dados?.blocos || geral?.blocos
   const idadeLeitura = lidoEm === null ? null : agora - lidoEm
   const travada =
     falhas >= LIMITE_FALHAS || (idadeLeitura !== null && idadeLeitura > IDADE_MAXIMA_MS)
   const idadeDado = dados?.coletado_em ? agora - (msUtc(dados.coletado_em) ?? agora) : null
   const dadoFresco = idadeDado !== null && idadeDado < FRESCO_MS
   const horaColeta = horaMin(dados?.coletado_em)
+  const ehGeral = atual?.tipo !== 'projeto'
+  const semTarefasNoRecorte = !!dados && !dados.vazio && (dados.total_recorte ?? 0) === 0
 
   return (
     <div
@@ -388,14 +557,30 @@ export default function Tv() {
             className="truncate font-semibold uppercase text-slate-500"
             style={{ fontSize: fs(1.5, 0.7, 1.1), letterSpacing: '0.14em' }}
           >
-            Grupo BHC · acompanhamento de projetos
+            {ehGeral
+              ? 'Grupo BHC · visão geral'
+              : `Grupo BHC · projeto ${(atual as { gid?: number })?.gid ?? ''}`}
           </div>
-          <div className="mt-[0.3vh] truncate font-bold" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
-            {dados?.vazio
-              ? 'Aguardando a primeira coleta'
-              : n
-                ? `${n.abertas} tarefas em aberto`
-                : 'Lendo o painel…'}
+          <div className="mt-[0.3vh] flex min-w-0 items-baseline gap-[0.8vw]">
+            <div className="min-w-0 truncate font-bold" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
+              {!dados
+                ? 'Lendo o painel…'
+                : dados.vazio
+                  ? 'Aguardando a primeira coleta'
+                  : ehGeral
+                    ? `${n?.abertas ?? 0} tarefas em aberto`
+                    : atual?.tipo === 'projeto'
+                      ? atual.nome
+                      : ''}
+            </div>
+            {dados && !dados.vazio && !ehGeral ? (
+              <div
+                className="shrink-0 font-semibold text-slate-300"
+                style={{ fontSize: fs(2.2, 0.9, 1.5) }}
+              >
+                {n?.abertas ?? 0} em aberto
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="shrink-0 text-right">
@@ -439,8 +624,14 @@ export default function Tv() {
         className="flex min-h-0 flex-1 flex-col gap-[0.9vh] px-[1.2vw]"
         style={{ paddingBottom: 'calc(1vh + 2.6rem)' }}
       >
-        {/* vazio honesto: zero número é diferente de "ainda não coletamos" */}
-        {dados?.vazio ? (
+        {!dados ? (
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            <p className="font-semibold text-slate-400" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
+              Lendo o painel…
+            </p>
+          </div>
+        ) : dados.vazio ? (
+          /* vazio honesto: zero número é diferente de "ainda não coletamos" */
           <div className="flex min-h-0 flex-1 items-center justify-center">
             <div className="text-center">
               <p className="font-semibold" style={{ fontSize: fs(4.4, 1.6, 3) }}>
@@ -452,214 +643,272 @@ export default function Tv() {
               </p>
             </div>
           </div>
+        ) : semTarefasNoRecorte ? (
+          /* projeto sem tarefa não é base vazia: a coleta rodou, o projeto é que está limpo */
+          <div className="flex min-h-0 flex-1 items-center justify-center">
+            <div className="text-center">
+              <p className="font-semibold" style={{ fontSize: fs(4.4, 1.6, 3) }}>
+                Nenhuma tarefa neste projeto
+              </p>
+              <p className="mt-3 text-slate-400" style={{ fontSize: fs(2.2, 0.95, 1.6) }}>
+                A base do Grupo BHC tem {geral?.numeros.abertas ?? 0} tarefas em aberto — nenhuma
+                delas é deste grupo.
+              </p>
+            </div>
+          </div>
         ) : (
-          <>
-            {/* BLOCO 1 — os cinco números */}
-            {blocos?.numeros !== false && n ? (
-              <Linha className="shrink-0">
-                <Numero rotulo="Em aberto" valor={n.abertas} cor="#e2e8f0" />
-                <Numero
-                  rotulo="Fora do prazo"
-                  valor={n.vencidas}
-                  cor={n.vencidas > 0 ? VERMELHO : VERDE}
-                  detalhe={
-                    n.abertas ? `${Math.round((n.vencidas / n.abertas) * 100)}% da fila` : ''
-                  }
-                />
-                <Numero
-                  rotulo="Sem prazo"
-                  valor={n.sem_prazo}
-                  cor={n.sem_prazo > 0 ? AMBAR : VERDE}
-                />
-                <Numero
-                  rotulo="Mais de 90 dias"
-                  valor={n.acima90}
-                  cor={n.acima90 > 0 ? VERMELHO : VERDE}
-                  detalhe="pela data de criação"
-                />
-                <Numero
-                  rotulo="Aderência ao prazo"
-                  valor={n.aderencia}
-                  sufixo="%"
-                  cor={
-                    n.aderencia === null
-                      ? '#94a3b8'
-                      : n.aderencia >= 80
-                        ? VERDE
-                        : n.aderencia >= 50
-                          ? AMBAR
-                          : VERMELHO
-                  }
-                  detalhe={n.base_aderencia ? `${n.base_aderencia} concluídas` : ''}
-                />
-              </Linha>
-            ) : null}
-
-            {/* BLOCO 2 e 3 — idade da fila e carga por pessoa */}
-            <Linha className="min-h-0 flex-1">
-              {blocos?.aging !== false ? (
-                <Caixa titulo="Idade da fila">
-                  <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-                    {(dados?.aging || []).map((f) => {
-                      const maior = Math.max(1, ...(dados?.aging || []).map((x) => x.total))
-                      return (
-                        <li
-                          key={f.faixa}
-                          className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                          style={{ gap: '0.7vw' }}
-                        >
-                          <span
-                            className="truncate font-medium text-slate-300"
-                            style={{ fontSize: fs(2, 0.85, 1.35), width: '8.5em' }}
-                          >
-                            {f.rotulo}
-                          </span>
-                          <span
-                            className="shrink-0 text-right font-bold leading-none tabular-nums"
-                            style={{
-                              fontSize: fs(5.4, 1.5, 3.8),
-                              minWidth: '2.2em',
-                              color: '#e2e8f0',
-                            }}
-                          >
-                            {f.total}
-                          </span>
-                          <span
-                            className="h-[0.5vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
-                            style={{ minHeight: '3px' }}
-                          >
-                            <span
-                              className="block h-full rounded-full"
-                              style={{
-                                width: `${(f.total / maior) * 100}%`,
-                                backgroundColor: f.faixa === '>90' ? '#7c3aed' : '#475569',
-                              }}
-                            />
-                          </span>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                  {dados?.aging_sem_idade ? (
-                    <p
-                      className="shrink-0 truncate text-slate-500"
-                      style={{ fontSize: fs(1.35, 0.62, 1) }}
-                    >
-                      + {dados.aging_sem_idade} sem data de criação
-                    </p>
-                  ) : null}
-                </Caixa>
-              ) : null}
-
-              {blocos?.carga !== false ? (
-                <Caixa titulo="Carga por pessoa">
-                  {dados?.carga.length ? (
-                    <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.35vh' }}>
-                      {dados.carga.map((c) => (
-                        <li
-                          key={c.nome}
-                          className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                          style={{ gap: '0.6vw' }}
-                        >
-                          <span
-                            className="min-w-0 flex-1 truncate font-medium leading-none"
-                            title={c.nome}
-                            style={{ fontSize: fs(2.1, 0.9, 1.45) }}
-                          >
-                            {c.nome}
-                          </span>
-                          {c.vencidas > 0 ? (
-                            <span
-                              className="shrink-0 whitespace-nowrap rounded-md px-[0.5vw] font-bold leading-none"
-                              title={`${c.vencidas} fora do prazo`}
-                              style={{
-                                backgroundColor: VERMELHO,
-                                fontSize: fs(1.55, 0.62, 1.05),
-                                paddingTop: '0.35vh',
-                                paddingBottom: '0.35vh',
-                              }}
-                            >
-                              {c.vencidas} atrasada{c.vencidas > 1 ? 's' : ''}
-                            </span>
-                          ) : null}
-                          <span
-                            className="shrink-0 text-right font-bold leading-none tabular-nums"
-                            style={{ fontSize: fs(3.1, 1.15, 2.3), minWidth: '2em' }}
-                          >
-                            {c.abertas}
-                          </span>
-                        </li>
-                      ))}
-                      {dados.carga_restante > 0 ? (
-                        <li
-                          className="min-h-0 shrink-0 truncate text-slate-500"
-                          style={{ fontSize: fs(1.4, 0.62, 1) }}
-                        >
-                          + {dados.carga_restante} pessoa(s) com menos tarefas
-                        </li>
-                      ) : null}
-                    </ul>
-                  ) : (
-                    <p className="text-slate-400" style={{ fontSize: fs(2, 0.9, 1.4) }}>
-                      Nenhuma tarefa atribuída.
-                    </p>
-                  )}
-                </Caixa>
-              ) : null}
-            </Linha>
-
-            {/* BLOCO 4 e 5 — série do backlog e risco */}
-            <Linha className="min-h-0 flex-1">
-              {blocos?.serie !== false ? (
-                <Caixa titulo="Backlog ao longo do tempo">
-                  <Serie itens={dados?.serie || []} />
-                </Caixa>
-              ) : null}
-
-              {blocos?.risco !== false ? (
-                <Caixa titulo="O que explica os números">
-                  {dados?.risco.length ? (
-                    <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-                      {dados.risco.map((r) => (
-                        <li
-                          key={r.texto}
-                          className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                          style={{ gap: '0.6vw' }}
-                        >
-                          <span
-                            className="shrink-0 rounded-full"
-                            style={{
-                              backgroundColor: corDeTom(r.tom),
-                              width: '0.9vh',
-                              height: '0.9vh',
-                              minWidth: '8px',
-                              minHeight: '8px',
-                            }}
-                          />
-                          <span
-                            className="min-w-0 flex-1 font-medium leading-tight"
-                            style={{ fontSize: fs(2.1, 0.9, 1.5) }}
-                          >
-                            {r.texto}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p
-                      className="min-w-0 font-medium leading-tight"
-                      style={{ fontSize: fs(2.1, 0.9, 1.5), color: VERDE }}
-                    >
-                      Sem atraso, sem prazo faltando e carga distribuída nesta coleta.
-                    </p>
-                  )}
-                </Caixa>
-              ) : null}
-            </Linha>
-          </>
+          <Visao dados={dados} blocos={blocos} />
         )}
       </main>
+
+      {/* Indicador de slides: discreto, no rodapé, e sem tirar altura do conteúdo
+          (é absoluto na faixa que o pb da main já reservou). Some quando existe
+          um slide só — um indicador de 1/1 não informa nada. */}
+      {slides.length > 1 ? (
+        <footer
+          className="pointer-events-none absolute inset-x-0 flex items-center justify-center gap-[0.6vw]"
+          style={{ bottom: '0.9vh' }}
+        >
+          {slides.map((s, i) => (
+            <span
+              key={s.chave}
+              title={s.tipo === 'projeto' ? s.nome : 'visão geral'}
+              className="rounded-full"
+              style={{
+                width: i === indice ? '1.5vh' : '0.8vh',
+                height: '0.8vh',
+                minWidth: i === indice ? '10px' : '6px',
+                minHeight: '6px',
+                backgroundColor: i === indice ? '#e2e8f0' : '#334155',
+              }}
+            />
+          ))}
+          <span
+            className="ml-[0.6vw] font-semibold uppercase text-slate-500"
+            style={{ fontSize: fs(1.3, 0.6, 0.95), letterSpacing: '0.1em' }}
+          >
+            {pausa === 'nenhuma'
+              ? `${indice + 1}/${slides.length}`
+              : pausa === 'explicita'
+                ? `${indice + 1}/${slides.length} · pausado (espaço retoma)`
+                : `${indice + 1}/${slides.length} · pausado`}
+          </span>
+        </footer>
+      ) : null}
     </div>
+  )
+}
+
+/* Corpo do slide. O MESMO componente desenha a visão geral e a visão de
+   projeto: mesmos componentes provados, mesma régua de espaço. O que muda é
+   só o recorte dos dados, que já vem calculado do servidor.
+
+   tv_blocos vale para TODOS os slides: bloco desligado não aparece em nenhum.
+   Se todos os cinco estiverem desligados a tela não fica preta — a rota recusa
+   salvar nesse estado —, mas blocos de sobra são distribuídos pelo grid, sem
+   espaços vazios fixos. */
+function Visao({ dados, blocos }: { dados: Agregados; blocos?: Record<Bloco, boolean> }) {
+  const n = dados.numeros
+  const ligado = (b: Bloco) => blocos?.[b] !== false
+  return (
+    <>
+      {/* BLOCO 1 — os cinco números */}
+      {ligado('numeros') ? (
+        <Linha className="shrink-0">
+          <Numero rotulo="Em aberto" valor={n.abertas} cor="#e2e8f0" />
+          <Numero
+            rotulo="Fora do prazo"
+            valor={n.vencidas}
+            cor={n.vencidas > 0 ? VERMELHO : VERDE}
+            detalhe={n.abertas ? `${Math.round((n.vencidas / n.abertas) * 100)}% da fila` : ''}
+          />
+          <Numero rotulo="Sem prazo" valor={n.sem_prazo} cor={n.sem_prazo > 0 ? AMBAR : VERDE} />
+          <Numero
+            rotulo="Mais de 90 dias"
+            valor={n.acima90}
+            cor={n.acima90 > 0 ? VERMELHO : VERDE}
+            detalhe="pela data de criação"
+          />
+          <Numero
+            rotulo="Aderência ao prazo"
+            valor={n.aderencia}
+            sufixo="%"
+            cor={
+              n.aderencia === null
+                ? '#94a3b8'
+                : n.aderencia >= 80
+                  ? VERDE
+                  : n.aderencia >= 50
+                    ? AMBAR
+                    : VERMELHO
+            }
+            detalhe={n.base_aderencia ? `${n.base_aderencia} concluídas` : ''}
+          />
+        </Linha>
+      ) : null}
+
+      {/* BLOCO 2 e 3 — idade da fila e carga por pessoa */}
+      <Linha className="min-h-0 flex-1">
+        {ligado('aging') ? (
+          <Caixa titulo="Idade da fila">
+            <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
+              {(dados.aging || []).map((f) => {
+                const maior = Math.max(1, ...(dados.aging || []).map((x) => x.total))
+                return (
+                  <li
+                    key={f.faixa}
+                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+                    style={{ gap: '0.7vw' }}
+                  >
+                    <span
+                      className="truncate font-medium text-slate-300"
+                      style={{ fontSize: fs(2, 0.85, 1.35), width: '8.5em' }}
+                    >
+                      {f.rotulo}
+                    </span>
+                    <span
+                      className="shrink-0 text-right font-bold leading-none tabular-nums"
+                      style={{
+                        fontSize: fs(5.4, 1.5, 3.8),
+                        minWidth: '2.2em',
+                        color: '#e2e8f0',
+                      }}
+                    >
+                      {f.total}
+                    </span>
+                    <span
+                      className="h-[0.5vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
+                      style={{ minHeight: '3px' }}
+                    >
+                      <span
+                        className="block h-full rounded-full"
+                        style={{
+                          width: `${(f.total / maior) * 100}%`,
+                          backgroundColor: f.faixa === '>90' ? '#7c3aed' : '#475569',
+                        }}
+                      />
+                    </span>
+                  </li>
+                )
+              })}
+            </ul>
+            {dados.aging_sem_idade ? (
+              <p
+                className="shrink-0 truncate text-slate-500"
+                style={{ fontSize: fs(1.35, 0.62, 1) }}
+              >
+                + {dados.aging_sem_idade} sem data de criação
+              </p>
+            ) : null}
+          </Caixa>
+        ) : null}
+
+        {ligado('carga') ? (
+          <Caixa titulo="Carga por pessoa">
+            {dados.carga.length ? (
+              <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.35vh' }}>
+                {dados.carga.map((c) => (
+                  <li
+                    key={c.nome}
+                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+                    style={{ gap: '0.6vw' }}
+                  >
+                    <span
+                      className="min-w-0 flex-1 truncate font-medium leading-none"
+                      title={c.nome}
+                      style={{ fontSize: fs(2.1, 0.9, 1.45) }}
+                    >
+                      {c.nome}
+                    </span>
+                    {c.vencidas > 0 ? (
+                      <span
+                        className="shrink-0 whitespace-nowrap rounded-md px-[0.5vw] font-bold leading-none"
+                        title={`${c.vencidas} fora do prazo`}
+                        style={{
+                          backgroundColor: VERMELHO,
+                          fontSize: fs(1.55, 0.62, 1.05),
+                          paddingTop: '0.35vh',
+                          paddingBottom: '0.35vh',
+                        }}
+                      >
+                        {c.vencidas} atrasada{c.vencidas > 1 ? 's' : ''}
+                      </span>
+                    ) : null}
+                    <span
+                      className="shrink-0 text-right font-bold leading-none tabular-nums"
+                      style={{ fontSize: fs(3.1, 1.15, 2.3), minWidth: '2em' }}
+                    >
+                      {c.abertas}
+                    </span>
+                  </li>
+                ))}
+                {dados.carga_restante > 0 ? (
+                  <li
+                    className="min-h-0 shrink-0 truncate text-slate-500"
+                    style={{ fontSize: fs(1.4, 0.62, 1) }}
+                  >
+                    + {dados.carga_restante} pessoa(s) com menos tarefas
+                  </li>
+                ) : null}
+              </ul>
+            ) : (
+              <p className="text-slate-400" style={{ fontSize: fs(2, 0.9, 1.4) }}>
+                Nenhuma tarefa atribuída.
+              </p>
+            )}
+          </Caixa>
+        ) : null}
+      </Linha>
+
+      {/* BLOCO 4 e 5 — série do backlog e risco */}
+      <Linha className="min-h-0 flex-1">
+        {ligado('serie') ? (
+          <Caixa titulo="Backlog ao longo do tempo">
+            <Serie itens={dados.serie || []} />
+          </Caixa>
+        ) : null}
+
+        {ligado('risco') ? (
+          <Caixa titulo="O que explica os números">
+            {dados.risco.length ? (
+              <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
+                {dados.risco.map((r) => (
+                  <li
+                    key={r.texto}
+                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+                    style={{ gap: '0.6vw' }}
+                  >
+                    <span
+                      className="shrink-0 rounded-full"
+                      style={{
+                        backgroundColor: corDeTom(r.tom),
+                        width: '0.9vh',
+                        height: '0.9vh',
+                        minWidth: '8px',
+                        minHeight: '8px',
+                      }}
+                    />
+                    <span
+                      className="min-w-0 flex-1 font-medium leading-tight"
+                      style={{ fontSize: fs(2.1, 0.9, 1.5) }}
+                    >
+                      {r.texto}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p
+                className="min-w-0 font-medium leading-tight"
+                style={{ fontSize: fs(2.1, 0.9, 1.5), color: VERDE }}
+              >
+                Sem atraso, sem prazo faltando e carga distribuída nesta coleta.
+              </p>
+            )}
+          </Caixa>
+        ) : null}
+      </Linha>
+    </>
   )
 }
 

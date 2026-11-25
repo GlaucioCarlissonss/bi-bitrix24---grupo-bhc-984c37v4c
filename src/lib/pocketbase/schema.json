@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T23:10:51.550Z",
+  "generatedAt": "2026-11-25T23:45:43.833Z",
   "collections": [
     {
       "name": "users",
@@ -704,6 +704,12 @@
         {
           "name": "tv_blocos",
           "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tv_segundos_slide",
+          "type": "number",
           "required": false,
           "system": false
         }

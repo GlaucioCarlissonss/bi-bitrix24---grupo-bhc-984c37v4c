@@ -50,6 +50,21 @@ export default function Layout() {
       .catch(() => {})
   }, [])
 
+  /* O rodapé do cabeçalho diz de quando é o dado. Quando chega coleta nova,
+     ele avisa sem esperar a pessoa trocar de tela. */
+  useEffect(() => {
+    let vivo = true
+    const cancelar = pb.collection('bhc_sync_log').subscribe('*', () => {
+      if (vivo) lerFrescor()
+    })
+    return () => {
+      vivo = false
+      Promise.resolve(cancelar)
+        .then((fn: any) => fn?.())
+        .catch(() => {})
+    }
+  }, [lerFrescor])
+
   // frescor do dado: uma consulta estreita ao log de coletas, não a foto inteira
   useEffect(() => {
     lerFrescor()

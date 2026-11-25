@@ -2,8 +2,16 @@
    vermelho = atrasado, âmbar = sem prazo, verde = em dia. Nunca use essas cores para outra coisa. */
 import { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowUpRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { numero, pct } from '@/lib/bi'
+import {
+  abrirTarefaNoApp,
+  DEEP_LINK_TAREFA_CONFIRMADO,
+  linkBitrixTarefa,
+  MOTIVO_SEM_DEEP_LINK,
+  numero,
+  pct,
+} from '@/lib/bi'
 
 export type Tom = 'vermelho' | 'ambar' | 'verde' | 'neutro'
 
@@ -202,6 +210,47 @@ export function ThOrdenavel({
         </span>
       </button>
     </th>
+  )
+}
+
+/* Abrir a tarefa: os DOIS botões que a documentação do Bitrix24 recomenda,
+   porque não existe forma de o site saber se o desktop está instalado.
+   "Abrir no app" fica desabilitado enquanto o formato do deep link de tarefa
+   não for confirmado em teste — com o motivo no title, não em silêncio. */
+export function AbrirTarefa({
+  portal,
+  idBitrix,
+  compacto = false,
+}: {
+  portal: string
+  idBitrix: number | string
+  compacto?: boolean
+}) {
+  const link = linkBitrixTarefa(portal, idBitrix)
+  if (!link) {
+    return <span className="shrink-0 text-[10px] text-muted-foreground">link não configurado</span>
+  }
+  return (
+    <div className="inline-flex shrink-0 items-center gap-1">
+      <button
+        type="button"
+        onClick={() => abrirTarefaNoApp(portal, idBitrix)}
+        disabled={!DEEP_LINK_TAREFA_CONFIRMADO}
+        title={DEEP_LINK_TAREFA_CONFIRMADO ? 'Abrir no aplicativo Bitrix24' : MOTIVO_SEM_DEEP_LINK}
+        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        Abrir no app
+      </button>
+      <a
+        href={link}
+        target="_blank"
+        rel="noreferrer"
+        title={`Abrir a tarefa #${idBitrix} no navegador`}
+        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+      >
+        {compacto ? 'web' : 'Abrir no navegador'} <ArrowUpRight className="h-3 w-3" />
+      </a>
+    </div>
   )
 }
 

@@ -8,14 +8,18 @@ import {
   dataHora,
   diasVencido,
   diaMesAno,
+  FAIXAS_AGING,
+  faixaDaTarefa,
   linkBitrixTarefa,
+  matrizAgingStatus,
   numero,
-  pct,
+  ROTULO_FAIXA,
   resumir,
   semaforoDaTarefa,
   Tarefa,
 } from '@/lib/bi'
 import {
+  AbrirTarefa,
   BarraTom,
   Etiqueta,
   Numero,
@@ -120,6 +124,140 @@ function ListaProjetos() {
   )
 }
 
+/* Aging por faixa, lado a lado com os status.
+   Cada célula é clicável e aplica o filtro correspondente na tabela abaixo —
+   o número não é enfeite, é o caminho para as tarefas que o compõem. */
+function AgingPorFaixa({
+  tarefas,
+  agora,
+  aoEscolher,
+  faixaAtiva,
+}: {
+  tarefas: Tarefa[]
+  agora: number
+  aoEscolher: (faixa: string) => void
+  faixaAtiva: string
+}) {
+  const m = matrizAgingStatus(tarefas, agora)
+  if (!m.total) {
+    return (
+      <Vazio
+        titulo="Nenhuma tarefa aberta"
+        explicacao="Todas as tarefas desta fila estão concluídas. Aging mede fila: sem fila, não há o que medir."
+      />
+    )
+  }
+  const maior = Math.max(...m.linhas.map((l) => l.total), 1)
+
+  return (
+    <div className="-mx-3 overflow-x-auto px-3 sm:mx-0 sm:px-0">
+      <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+        <thead>
+          <tr>
+            <th className="border-b px-2 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Faixa de aging
+            </th>
+            {m.colunas.map((c) => (
+              <th
+                key={c.codigo}
+                className="border-b px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+              >
+                {c.rotulo}
+              </th>
+            ))}
+            <th className="border-b px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Total
+            </th>
+            <th className="border-b px-2 py-2 text-right text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Vencidas
+            </th>
+            <th className="border-b px-2 py-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Peso na fila
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {m.linhas.map((l) => {
+            const ativa = faixaAtiva === l.faixa
+            const tom: 'vermelho' | 'ambar' | 'neutro' =
+              l.faixa === '>90' ? 'vermelho' : l.faixa === 'sem-prazo' ? 'ambar' : 'neutro'
+            return (
+              <tr
+                key={l.faixa}
+                className={
+                  'cursor-pointer border-b last:border-0 hover:bg-slate-50 ' +
+                  (ativa ? 'bg-slate-50' : '')
+                }
+                onClick={() => aoEscolher(ativa ? 'todas' : l.faixa)}
+                title={
+                  l.total
+                    ? `${l.total} tarefa(s) em ${ROTULO_FAIXA[l.faixa]} — clique para filtrar a tabela`
+                    : `Nenhuma tarefa em ${ROTULO_FAIXA[l.faixa]}`
+                }
+              >
+                <td className="whitespace-nowrap px-2 py-2 text-xs font-medium">
+                  <span className="inline-flex items-center gap-1.5">
+                    {ROTULO_FAIXA[l.faixa]}
+                    {ativa ? <Etiqueta tom="neutro">filtrando</Etiqueta> : null}
+                  </span>
+                </td>
+                {m.colunas.map((c) => {
+                  const v = l.porStatus[c.codigo] || 0
+                  return (
+                    <td
+                      key={c.codigo}
+                      className={
+                        'px-2 py-2 text-right text-xs tabular-nums ' +
+                        (v ? 'text-slate-700' : 'text-slate-300')
+                      }
+                    >
+                      {v ? numero(v) : '—'}
+                    </td>
+                  )
+                })}
+                <td className="px-2 py-2 text-right text-sm font-semibold tabular-nums">
+                  {l.total ? numero(l.total) : '—'}
+                </td>
+                <td
+                  className={
+                    'px-2 py-2 text-right text-xs tabular-nums ' +
+                    (l.vencidas ? 'text-red-600' : 'text-slate-300')
+                  }
+                >
+                  {l.vencidas ? numero(l.vencidas) : '—'}
+                </td>
+                <td className="px-2 py-2">
+                  <div className="w-28">
+                    <BarraTom
+                      partes={[
+                        {
+                          valor: l.total,
+                          tom,
+                          rotulo: ROTULO_FAIXA[l.faixa],
+                        },
+                        {
+                          valor: Math.max(0, maior - l.total),
+                          tom: 'neutro',
+                          rotulo: 'resto da fila',
+                        },
+                      ]}
+                    />
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+        Aging mede há quanto tempo a tarefa existe; status mede em que ponto do fluxo ela está. São
+        duas perguntas diferentes: uma tarefa de 3 dias pode estar vencida e uma de 120 dias pode
+        estar em dia. Clique numa faixa para filtrar a tabela.
+      </p>
+    </div>
+  )
+}
+
 function FilaDoProjeto() {
   const { grupo } = useParams()
   const gid = Number(grupo)
@@ -142,10 +280,16 @@ function FilaDoProjeto() {
     if (situacao !== 'todas') {
       lista = lista.filter((t) => {
         if (situacao === 'vencidas') return semaforoDaTarefa(t, agora) === 'vermelho'
-        if (situacao === 'sem-prazo') return semaforoDaTarefa(t, agora) === 'ambar'
+        // 'sem prazo' tem dois sentidos possíveis e aqui é o do aging:
+        // tarefa aberta que nunca teve data. O semáforo âmbar dá o mesmo
+        // conjunto hoje, mas amarrar os dois faria a faixa mudar se a régua
+        // do semáforo mudasse.
+        if (situacao === 'sem-prazo') return t.aberta && faixaDaTarefa(t) === 'sem-prazo'
         if (situacao === 'em-dia') return semaforoDaTarefa(t, agora) === 'verde'
         if (situacao === 'paradas') return (t.dias_parada || 0) > 30
-        if (situacao === 'acima90') return (t.aging_dias || 0) > 90
+        if ((FAIXAS_AGING as readonly string[]).includes(situacao)) {
+          return t.aberta && faixaDaTarefa(t) === situacao
+        }
         return true
       })
     }
@@ -227,6 +371,19 @@ function FilaDoProjeto() {
       </div>
 
       <Secao
+        titulo="Aging por faixa e status"
+        explicacao="A mesma fila vista por duas perguntas: há quanto tempo a tarefa existe (aging) e em que ponto do fluxo ela está (status)."
+        quando={quando ? dataHora(quando) : null}
+      >
+        <AgingPorFaixa
+          tarefas={dados.tarefas.filter((t) => t.projeto_group_id === gid)}
+          agora={agora}
+          aoEscolher={setSituacao}
+          faixaAtiva={situacao}
+        />
+      </Secao>
+
+      <Secao
         titulo={projeto?.nome || 'Fila do projeto'}
         explicacao="Clique no número da tarefa para abrir direto no Bitrix24."
         quando={quando ? dataHora(quando) : null}
@@ -248,10 +405,14 @@ function FilaDoProjeto() {
             >
               <option value="todas">todas</option>
               <option value="vencidas">vencidas</option>
-              <option value="sem-prazo">sem prazo</option>
               <option value="em-dia">em dia</option>
-              <option value="acima90">acima de 90d</option>
               <option value="paradas">paradas &gt;30d</option>
+              <optgroup label="aging">
+                <option value="0-30">{ROTULO_FAIXA['0-30']}</option>
+                <option value="31-90">{ROTULO_FAIXA['31-90']}</option>
+                <option value={'>90'}>{ROTULO_FAIXA['>90']}</option>
+                <option value="sem-prazo">{ROTULO_FAIXA['sem-prazo']}</option>
+              </optgroup>
             </select>
           </div>
         }
@@ -375,19 +536,8 @@ function FilaDoProjeto() {
                     <td className="px-2 py-2 text-right text-xs tabular-nums">
                       {numero(t.dias_parada)}d
                     </td>
-                    <td className="px-2 py-2 text-right">
-                      {link ? (
-                        <a
-                          href={link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-slate-700 hover:underline"
-                        >
-                          abrir <ArrowUpRight className="h-3 w-3" />
-                        </a>
-                      ) : (
-                        <span className="text-[10px] text-muted-foreground">sem link</span>
-                      )}
+                    <td className="whitespace-nowrap px-2 py-2 text-right">
+                      <AbrirTarefa portal={dados.portal} idBitrix={t.id_bitrix} compacto />
                     </td>
                   </tr>
                 )

@@ -17,9 +17,18 @@ export function useRealtime<TRecord extends RecordModel = RecordModel>(
   collectionName: string,
   callback: (data: RecordSubscription<TRecord>) => void,
   enabled: boolean = true,
+  /**
+   * Chamado quando a inscrição foi de fato aceita pelo servidor.
+   * Existe para a tela poder dizer "ao vivo" só quando é verdade: se o
+   * servidor recusar (sessão inválida, regra de leitura fechada), a tela
+   * não deve prometer atualização automática que não vai acontecer.
+   */
+  onConectado?: (conectado: boolean) => void,
 ) {
   const callbackRef = useRef(callback)
   callbackRef.current = callback
+  const conectadoRef = useRef(onConectado)
+  conectadoRef.current = onConectado
 
   useEffect(() => {
     if (!enabled) return
@@ -36,9 +45,12 @@ export function useRealtime<TRecord extends RecordModel = RecordModel>(
           fn().catch(() => {})
         } else {
           unsubscribeFn = fn
+          conectadoRef.current?.(true)
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        conectadoRef.current?.(false)
+      })
 
     return () => {
       cancelled = true

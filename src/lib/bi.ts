@@ -191,19 +191,73 @@ export function linkBitrix(portal: string, tarefa: Tarefa): string | null {
   return linkBitrixTarefa(portal, tarefa.id_bitrix)
 }
 
-/* Deep link do aplicativo desktop (protocolo bx://).
-   FATO CONFERIDO na documentação oficial: o bx:// existe e o desktop o registra,
-   mas o único formato documentado é o de contexto de chatbot
-   (bx://v2/{portal}/botContext/dialogId/{id}/context/{json}).
-   NÃO existe formato documentado para abrir uma tarefa. Por isso o painel não
-   inventa um: mostra "Abrir no app" apenas se o formato for confirmado em teste.
-   Enquanto não for, o link https abre no navegador e o desktop, se instalado,
-   costuma interceptar a própria URL do portal. */
+/* ---------- deep link do aplicativo desktop (protocolo bx://) ----------
+
+   FATO CONFERIDO na documentação oficial (apidocs.bitrix24.com, "Passing Context
+   to the Bot When Opening a Chat"): o bx:// existe e o aplicativo desktop o
+   registra, mas o ÚNICO formato documentado é o de contexto de chatbot —
+   bx://v2/{portal}/botContext/dialogId/{dialogId}/context/{json}. Esse formato
+   abre um chat de bot; não abre tarefa.
+
+   Não existe formato documentado para abrir uma tarefa, e o aplicativo móvel
+   não trata bx:// de forma alguma. Portanto este painel NÃO inventa um formato:
+   `formatarDeepLinkTarefa` é o único ponto onde ele entraria, e devolve null até
+   que o formato seja CONFIRMADO em teste no portal do cliente. A flag abaixo
+   existe para que essa confirmação seja uma decisão explícita, com data, e não
+   uma suposição enterrada no código.
+
+   Enquanto a flag for false, a tela mostra os dois botões (padrão recomendado
+   pela própria documentação quando não dá para saber se o desktop está
+   instalado): "Abrir no app" fica desabilitado com o motivo, e "Abrir no
+   navegador" leva ao link https — que o desktop, se estiver instalado, costuma
+   interceptar. */
 export const DEEP_LINK_TAREFA_CONFIRMADO = false
 
-export function deepLinkTarefa(_portal: string, _idBitrix: number | string): string | null {
-  if (!DEEP_LINK_TAREFA_CONFIRMADO) return null
+/* Ponto ÚNICO de montagem do deep link de tarefa.
+   NÃO preencha por dedução nem por analogia com o formato de botContext.
+   Só devolva uma URL aqui depois de: (1) testar no desktop do cliente,
+   (2) registrar no comentário a data e o formato que funcionou,
+   (3) virar DEEP_LINK_TAREFA_CONFIRMADO para true. */
+function formatarDeepLinkTarefa(_portal: string, _idBitrix: number | string): string | null {
   return null
+}
+
+export function deepLinkTarefa(portal: string, idBitrix: number | string): string | null {
+  if (!DEEP_LINK_TAREFA_CONFIRMADO) return null
+  return formatarDeepLinkTarefa(portal, idBitrix)
+}
+
+/* Por que o botão "Abrir no app" está desabilitado — texto único, usado pela tela. */
+export const MOTIVO_SEM_DEEP_LINK =
+  'O aplicativo desktop aceita bx://, mas a Bitrix24 não documenta formato de deep link para tarefa (o único documentado abre chat de bot). Por isso o painel não inventa um: use "Abrir no navegador" — com o desktop instalado, ele costuma abrir a tarefa no próprio aplicativo.'
+
+/* Abre a tarefa no aplicativo desktop e cai no navegador em ~1,5 s se o
+   aplicativo não assumir a navegação. É o padrão "landing page" descrito na
+   documentação: tentar o bx e, se nada interceptar, mostrar/abrir o link http.
+   Devolve false quando não há deep link confirmado — a tela então não deve
+   prometer o que não vai acontecer. */
+export function abrirTarefaNoApp(portal: string, idBitrix: number | string): boolean {
+  const deep = deepLinkTarefa(portal, idBitrix)
+  if (!deep) return false
+  const web = linkBitrixTarefa(portal, idBitrix)
+  let saiu = false
+  const marcarSaida = () => {
+    saiu = true
+  }
+  window.addEventListener('blur', marcarSaida, { once: true })
+  document.addEventListener('visibilitychange', marcarSaida, { once: true })
+  try {
+    window.location.href = deep
+  } catch {
+    /* protocolo não registrado: o fallback abaixo resolve */
+  }
+  window.setTimeout(() => {
+    window.removeEventListener('blur', marcarSaida)
+    document.removeEventListener('visibilitychange', marcarSaida)
+    // só cai no navegador se a pessoa continua nesta aba, olhando para o painel
+    if (!saiu && !document.hidden && web) window.open(web, '_blank', 'noopener')
+  }, 1500)
+  return true
 }
 
 /* ---------- cálculos ---------- */
@@ -331,6 +385,94 @@ export function cargas(tarefas: Tarefa[], agora = Date.now()): Carga[] {
     idadeMediana: mediana(c.idades),
     total: c.total,
   }))
+}
+
+/* ---------- aging por faixa, lado a lado com o status ----------
+
+   FAIXA != SEMÁFORO, e misturar os dois foi um defeito antes neste painel:
+     - faixa de aging responde "há quanto tempo esta tarefa existe";
+     - semáforo responde "está fora do prazo?".
+   Uma tarefa criada há 3 dias e vencida ontem está na faixa 0-30 e no
+   semáforo vermelho. As duas coisas são verdade ao mesmo tempo, e por isso
+   aparecem lado a lado em vez de uma substituir a outra.
+
+   A regra espelha exatamente a da ingestão (pocketbase/hooks/bhc_ingest.js):
+   aberta e SEM prazo vai para 'sem-prazo', nunca para 0-30. Tarefa fechada
+   não entra em faixa nenhuma — ela não está mais no backlog. */
+
+export const FAIXAS_AGING = ['0-30', '31-90', '>90', 'sem-prazo'] as const
+export type FaixaAging = (typeof FAIXAS_AGING)[number]
+
+export const ROTULO_FAIXA: Record<FaixaAging, string> = {
+  '0-30': '0 a 30 dias',
+  '31-90': '31 a 90 dias',
+  '>90': 'mais de 90 dias',
+  'sem-prazo': 'sem prazo',
+}
+
+/* Status do Bitrix24 que aparecem numa tarefa ABERTA, na ordem do fluxo.
+   Concluída (5) fica de fora: não compõe a fila. */
+export const STATUS_ABERTOS = [
+  { codigo: 1, rotulo: 'Nova' },
+  { codigo: 2, rotulo: 'Pendente' },
+  { codigo: 3, rotulo: 'Em andamento' },
+  { codigo: 4, rotulo: 'Quase concluída' },
+  { codigo: 6, rotulo: 'Adiada' },
+  { codigo: 7, rotulo: 'Recusada' },
+  { codigo: 0, rotulo: 'Sem status' },
+]
+
+export function faixaDaTarefa(t: Tarefa): FaixaAging {
+  if (!t.aberta) return '0-30'
+  const semPrazo = t.faixa_aging === 'sem_prazo' || !t.prazo
+  if (semPrazo) return 'sem-prazo'
+  // a faixa gravada é a fonte; o cálculo local só cobre registro antigo
+  if (t.faixa_aging === '>90') return '>90'
+  if (t.faixa_aging === '31-90') return '31-90'
+  if (t.faixa_aging === '0-30') return '0-30'
+  const a = t.aging_dias || 0
+  return a <= 30 ? '0-30' : a <= 90 ? '31-90' : '>90'
+}
+
+export type CelulaAging = {
+  faixa: FaixaAging
+  total: number
+  porStatus: Record<number, number>
+  vencidas: number
+}
+
+export type MatrizAging = {
+  linhas: CelulaAging[]
+  colunas: { codigo: number; rotulo: string; total: number }[]
+  total: number
+}
+
+export function matrizAgingStatus(tarefas: Tarefa[], agora = Date.now()): MatrizAging {
+  const abertas = tarefas.filter((t) => t.aberta)
+  const acumula = new Map<FaixaAging, CelulaAging>()
+  for (const f of FAIXAS_AGING) {
+    acumula.set(f, { faixa: f, total: 0, porStatus: {}, vencidas: 0 })
+  }
+  for (const t of abertas) {
+    const f = faixaDaTarefa(t)
+    const c = acumula.get(f)!
+    const st = t.status ?? 0
+    c.total++
+    c.porStatus[st] = (c.porStatus[st] || 0) + 1
+    const p = msDe(t.prazo)
+    if (p !== null && p < agora) c.vencidas++
+  }
+  // só mostra a coluna de status que existe de fato neste projeto:
+  // coluna zerada é ruído e sugere um problema que não existe
+  const colunas = STATUS_ABERTOS.map((s) => ({
+    ...s,
+    total: abertas.filter((t) => (t.status ?? 0) === s.codigo).length,
+  })).filter((s) => s.total > 0)
+  return {
+    linhas: FAIXAS_AGING.map((f) => acumula.get(f)!),
+    colunas,
+    total: abertas.length,
+  }
 }
 
 export type Semaforo = 'vermelho' | 'ambar' | 'verde'

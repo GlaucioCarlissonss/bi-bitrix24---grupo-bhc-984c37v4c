@@ -1,7 +1,7 @@
 /* Painel: a leitura de 30 segundos do gestor. Número grande, de quando ele é, e o que fazer hoje. */
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowUpRight, AlertTriangle, RefreshCw, Upload } from 'lucide-react'
+import { AlertTriangle, RefreshCw, Upload } from 'lucide-react'
 import {
   Area,
   AreaChart,
@@ -17,7 +17,6 @@ import {
   coletadoEm,
   dataHora,
   diasVencido,
-  linkBitrix,
   numero,
   ordenarPorCriticidade,
   pct,
@@ -25,7 +24,7 @@ import {
   semaforoDaTarefa,
   serieConsolidada,
 } from '@/lib/bi'
-import { BarraTom, Etiqueta, Numero, Secao, Vazio, Ponto } from '@/components/bi/pecas'
+import { AbrirTarefa, BarraTom, Etiqueta, Numero, Secao, Vazio, Ponto } from '@/components/bi/pecas'
 
 function Esqueleto() {
   return (
@@ -382,7 +381,6 @@ export default function Painel() {
             <ul className="divide-y">
               {atencao.map((t) => {
                 const tom = semaforoDaTarefa(t, agora)
-                const link = dados ? linkBitrix(dados.portal, t) : null
                 const vencida = tom === 'vermelho' ? diasVencido(t, agora) : 0
                 return (
                   <li key={t.id} className="py-2.5 first:pt-0 last:pb-0">
@@ -411,20 +409,7 @@ export default function Painel() {
                           {numero(t.aging_dias)}d · parada há {numero(t.dias_parada)}d
                         </p>
                       </div>
-                      {link ? (
-                        <a
-                          href={link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          Bitrix <ArrowUpRight className="h-3 w-3" />
-                        </a>
-                      ) : (
-                        <span className="shrink-0 text-[10px] text-muted-foreground">
-                          link não configurado
-                        </span>
-                      )}
+                      <AbrirTarefa portal={dados?.portal || ''} idBitrix={t.id_bitrix} compacto />
                     </div>
                   </li>
                 )

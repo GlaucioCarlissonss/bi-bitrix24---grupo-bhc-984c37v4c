@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T01:56:26.476Z",
+  "generatedAt": "2026-11-25T02:10:53.749Z",
   "collections": [
     {
       "name": "users",
@@ -29,19 +29,609 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
         "CREATE UNIQUE INDEX `idx_tokenKey__pb_users_auth_` ON `users` (`tokenKey`)",
         "CREATE UNIQUE INDEX `idx_email__pb_users_auth_` ON `users` (`email`) WHERE `email` != ''"
+      ]
+    },
+    {
+      "name": "bhc_projetos",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "group_id",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tarefas_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "abertas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultima_sync",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_projetos_group` ON `bhc_projetos` (`group_id`)"
+      ]
+    },
+    {
+      "name": "bhc_tarefas",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "id_bitrix",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "projeto_group_id",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "projeto_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "titulo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status_rotulo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "prazo",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criada_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fechada_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "atividade_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_id",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "responsavel_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tem_descricao",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comentarios_total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ultimo_comentario_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "comentarios_verificados_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aging_dias",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "faixa_aging",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "0-30",
+            "31-90",
+            ">90",
+            "sem_prazo"
+          ]
+        },
+        {
+          "name": "aberta",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ja_fechou",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reaberta",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aderente_prazo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "dias_parada",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "snapshot_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_tarefas_bitrix` ON `bhc_tarefas` (`id_bitrix`)",
+        "CREATE INDEX `idx_bhc_tarefas_projeto` ON `bhc_tarefas` (`projeto_group_id`)",
+        "CREATE INDEX `idx_bhc_tarefas_resp` ON `bhc_tarefas` (`responsavel_id`)",
+        "CREATE INDEX `idx_bhc_tarefas_aberta` ON `bhc_tarefas` (`aberta`)"
+      ]
+    },
+    {
+      "name": "bhc_snapshots",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "data",
+          "type": "date",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "projeto_group_id",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "projeto_nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "abertas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "wip",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "criadas_semana",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fechadas_semana",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "throughput",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "backlog_delta",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "lead_time_mediano",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aderencia_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aging_0_30",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aging_31_90",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "aging_90_mais",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sem_prazo",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "sem_descricao_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "concentracao_pct",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "maior_responsavel",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "paradas_30d",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "reabertas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_snap_unico` ON `bhc_snapshots` (`data`, `projeto_group_id`)"
+      ]
+    },
+    {
+      "name": "bhc_responsaveis",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "bitrix_id",
+          "type": "number",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "nome",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "projeto_group_id",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "abertas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "vencidas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "fechadas_30d",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "total",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "idade_mediana_abertas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_resp_unico` ON `bhc_responsaveis` (`bitrix_id`, `projeto_group_id`)"
+      ]
+    },
+    {
+      "name": "bhc_sync_log",
+      "type": "base",
+      "apiRules": {
+        "list": "",
+        "view": "",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "iniciado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "terminado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "required": false,
+          "system": false,
+          "selectValues": [
+            "ok",
+            "parcial",
+            "erro"
+          ]
+        },
+        {
+          "name": "mensagem",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tarefas_lidas",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "projetos",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "duracao_seg",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gatilho",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX `idx_bhc_log_inicio` ON `bhc_sync_log` (`iniciado_em`)"
       ]
     }
   ]

@@ -598,16 +598,35 @@ export default function Tv() {
               style={{
                 fontSize: fs(1.45, 0.68, 1.05),
                 letterSpacing: '0.05em',
-                color: '#0b1220',
-                backgroundColor: !dados ? '#94a3b8' : dadoFresco ? VERDE : AMBAR,
+                color: travada ? '#ffffff' : '#0b1220',
+                /* Trava vence frescor: um slide que parou de ler não pode usar o
+                   braço verde \"ao vivo\" junto com a faixa vermelha em cima.
+                   Antes desta correção a tela dizia AO VIVO e SEM ATUALIZAR ao
+                   mesmo tempo — duas verdades opostas, e a parede acredita na
+                   verde. Medido em 25/11 derrubando o fetch do grupo 331. */
+                backgroundColor: travada
+                  ? VERMELHO
+                  : !dados
+                    ? '#94a3b8'
+                    : dadoFresco
+                      ? VERDE
+                      : AMBAR,
               }}
               title={
-                dados
-                  ? `Última coleta do Bitrix: ${horaColeta} (${durCurta(idadeDado || 0)} atrás) · leitura desta tela: ${durCurta(idadeLeitura || 0)} atrás`
-                  : 'Aguardando a primeira leitura'
+                travada
+                  ? 'Esta tela parou de ler: o número é o último que chegou'
+                  : dados
+                    ? `Última coleta do Bitrix: ${horaColeta} (${durCurta(idadeDado || 0)} atrás) · leitura desta tela: ${durCurta(idadeLeitura || 0)} atrás`
+                    : 'Aguardando a primeira leitura'
               }
             >
-              {!dados ? 'lendo' : dadoFresco ? 'ao vivo' : `dado de ${horaColeta}`}
+              {travada
+                ? 'sem atualizar'
+                : !dados
+                  ? 'lendo'
+                  : dadoFresco
+                    ? 'ao vivo'
+                    : `dado de ${horaColeta}`}
             </span>
             <span
               className="truncate font-medium text-slate-400"

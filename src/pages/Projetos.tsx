@@ -1,6 +1,11 @@
 /* Projetos: a lista das filas e, ao clicar, a fila de um projeto com tabela
-   ordenável, filtro por situação e — o que faltava — o aging por faixa lado a
-   lado com os status.
+   ordenável, filtro por situação e o aging por faixa lado a lado com os status.
+
+   CORREÇÃO DE ROTA (25/11): a rota no App.tsx é `path="/projetos/:group"`, mas o
+   componente lia `useParams().grupo` — em português. O parâmetro nunca existia,
+   então `grupo` era sempre undefined e ESTA TELA NUNCA RENDERIZAVA a fila: o
+   clique no card voltava para a lista e parecia "não fazer nada".
+   Agora lê `group`. Se um dia a rota mudar de nome, os dois lados mudam juntos.
 
    Por que o aging importa aqui e não só no Painel: "17 vencidas" não diz se são
    de ontem ou de três meses. A faixa responde isso sem abrir tarefa por tarefa,
@@ -252,7 +257,7 @@ function AgingEStatus({ abertas }: { abertas: Tarefa[] }) {
 }
 
 function FilaDoProjeto() {
-  const { grupo } = useParams()
+  const { group: grupo } = useParams()
   const gid = Number(grupo)
   const [busca, setBusca] = useState('')
   const [situacao, setSituacao] = useState('todas')
@@ -547,6 +552,6 @@ function FilaDoProjeto() {
 }
 
 export default function Projetos() {
-  const { grupo } = useParams()
+  const { group: grupo } = useParams()
   return grupo ? <FilaDoProjeto /> : <ListaProjetos />
 }

@@ -423,13 +423,18 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       ' linhas de carga, ' +
       out.snapshots +
       ' snapshots.'
-    log.set('status', 'ok')
-    log.set('mensagem', out.mensagem)
-    log.set('tarefas_lidas', out.tarefas)
-    log.set('projetos', out.projetos)
-    log.set('terminado_em', sql(Date.now()))
-    log.set('duracao_seg', Math.round((Date.now() - agora) / 1000))
-    $app.save(log)
+    // o log e informacao sobre a coleta: se ele falhar, a importacao continua valida
+    try {
+      log.set('status', 'ok')
+      log.set('mensagem', out.mensagem)
+      log.set('tarefas_lidas', out.tarefas)
+      log.set('projetos', out.projetos)
+      log.set('terminado_em', sql(Date.now()))
+      log.set('duracao_seg', Math.round((Date.now() - agora) / 1000))
+      $app.save(log)
+    } catch (xl) {
+      $app.logger().warn('bhc importar: log nao gravado', 'erro', String(xl))
+    }
     return e.json(200, out)
   } catch (err) {
     out.ok = false

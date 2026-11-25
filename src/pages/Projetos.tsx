@@ -8,7 +8,7 @@ import {
   dataHora,
   diasVencido,
   diaMesAno,
-  linkBitrix,
+  linkBitrixTarefa,
   numero,
   pct,
   resumir,
@@ -85,37 +85,31 @@ function ListaProjetos() {
                   </div>
                   <div className="mt-2 grid grid-cols-3 gap-1 text-center">
                     <div className="rounded-md bg-slate-50 py-1">
-                      <div className="text-base font-semibold tabular-nums">
-                        {numero(r.abertas)}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">em aberto</div>
+                      <div className="text-sm font-semibold tabular-nums">{numero(r.abertas)}</div>
+                      <div className="text-[10px] text-muted-foreground">abertas</div>
                     </div>
                     <div className="rounded-md bg-red-50 py-1">
-                      <div className="text-base font-semibold tabular-nums text-red-700">
+                      <div className="text-sm font-semibold tabular-nums text-red-700">
                         {numero(r.vencidas)}
                       </div>
-                      <div className="text-[10px] text-red-600/80">atrasadas</div>
+                      <div className="text-[10px] text-red-600">vencidas</div>
                     </div>
                     <div className="rounded-md bg-amber-50 py-1">
-                      <div className="text-base font-semibold tabular-nums text-amber-700">
+                      <div className="text-sm font-semibold tabular-nums text-amber-800">
                         {numero(r.semPrazo)}
                       </div>
-                      <div className="text-[10px] text-amber-700/80">sem prazo</div>
+                      <div className="text-[10px] text-amber-700">sem prazo</div>
                     </div>
                   </div>
                   <div className="mt-2">
                     <BarraTom
                       partes={[
-                        { valor: r.vencidas, tom: 'vermelho', rotulo: 'atraso' },
+                        { valor: r.vencidas, tom: 'vermelho', rotulo: 'vencidas' },
                         { valor: r.semPrazo, tom: 'ambar', rotulo: 'sem prazo' },
                         { valor: r.emDia, tom: 'verde', rotulo: 'em dia' },
                       ]}
                     />
                   </div>
-                  <p className="mt-1.5 text-[11px] text-muted-foreground">
-                    aderência {pct(r.aderencia)} · lead{' '}
-                    {r.leadMediano === null ? '—' : `${numero(r.leadMediano, 1)}d`}
-                  </p>
                 </Link>
               )
             })}
@@ -126,78 +120,77 @@ function ListaProjetos() {
   )
 }
 
-function DetalheProjeto({ groupId }: { groupId: number }) {
-  const { dados, carregando, erro } = useDados()
-  const [params, setParams] = useSearchParams()
-  const filtro = params.get('filtro') || 'todas'
+function FilaDoProjeto() {
+  const { grupo } = useParams()
+  const gid = Number(grupo)
   const [busca, setBusca] = useState('')
-  const [coluna, setColuna] = useState<Coluna>('criticidade')
-  const [direcao, setDirecao] = useState<'asc' | 'desc'>('desc')
-  const [soAbertas, setSoAbertas] = useState(true)
-
+  const [situacao, setSituacao] = useState('todas')
+  const [ordem, setOrdem] = useState<{ coluna: Coluna; direcao: 'asc' | 'desc' }>({
+    coluna: 'criticidade',
+    direcao: 'asc',
+  })
+  const { dados, carregando, erro } = useDados()
   const agora = Date.now()
-  const projeto = dados?.projetos.find((p) => p.group_id === groupId)
   const quando = dados ? coletadoEm(dados.tarefas, dados.logs, dados.projetos) : null
+  const [params] = useSearchParams()
 
-  const doProjeto = useMemo(
-    () => (dados ? dados.tarefas.filter((t) => t.projeto_group_id === groupId) : []),
-    [dados, groupId],
-  )
-  const resumo = useMemo(() => resumir(doProjeto, agora), [doProjeto, agora])
+  const projeto = dados?.projetos.find((p) => p.group_id === gid)
 
   const visiveis = useMemo(() => {
-    let lista = doProjeto
-    if (soAbertas) lista = lista.filter((t) => t.aberta)
-    if (filtro === 'vencidas')
-      lista = lista.filter((t) => semaforoDaTarefa(t, agora) === 'vermelho')
-    else if (filtro === 'sem_prazo')
-      lista = lista.filter((t) => semaforoDaTarefa(t, agora) === 'ambar')
-    else if (filtro === 'acima90') lista = lista.filter((t) => (t.aging_dias || 0) > 90)
-    else if (filtro === 'paradas') lista = lista.filter((t) => (t.dias_parada || 0) >= 30)
-    if (busca.trim()) {
-      const q = busca.trim().toLowerCase()
+    if (!dados) return [] as Tarefa[]
+    let lista = dados.tarefas.filter((t) => t.projeto_group_id === gid)
+    if (situacao !== 'todas') {
+      lista = lista.filter((t) => {
+        if (situacao === 'vencidas') return semaforoDaTarefa(t, agora) === 'vermelho'
+        if (situacao === 'sem-prazo') return semaforoDaTarefa(t, agora) === 'ambar'
+        if (situacao === 'em-dia') return semaforoDaTarefa(t, agora) === 'verde'
+        if (situacao === 'paradas') return (t.dias_parada || 0) > 30
+        if (situacao === 'acima90') return (t.aging_dias || 0) > 90
+        return true
+      })
+    }
+    const q = busca.trim().toLowerCase()
+    if (q) {
+      const num = q.replace(/^#/, '')
       lista = lista.filter(
         (t) =>
           (t.titulo || '').toLowerCase().includes(q) ||
           (t.responsavel_nome || '').toLowerCase().includes(q) ||
-          String(t.id_bitrix).includes(q),
+          String(t.id_bitrix).includes(num),
       )
     }
-    const sinal = direcao === 'asc' ? 1 : -1
-    const valor = (t: Tarefa) => {
-      switch (coluna) {
+    const dir = ordem.direcao === 'asc' ? 1 : -1
+    const copia = lista.slice()
+    copia.sort((a, b) => {
+      switch (ordem.coluna) {
         case 'titulo':
-          return (t.titulo || '').toLowerCase()
+          return dir * (a.titulo || '').localeCompare(b.titulo || '', 'pt-BR')
         case 'responsavel':
-          return (t.responsavel_nome || '').toLowerCase()
+          return dir * (a.responsavel_nome || '').localeCompare(b.responsavel_nome || '', 'pt-BR')
         case 'prazo':
-          return t.prazo ? new Date(t.prazo.replace(' ', 'T')).getTime() : Number.MAX_SAFE_INTEGER
+          return dir * (a.prazo || '9999').localeCompare(b.prazo || '9999')
         case 'idade':
-          return t.aging_dias || 0
+          return dir * ((a.aging_dias || 0) - (b.aging_dias || 0))
         case 'parada':
-          return t.dias_parada || 0
+          return dir * ((a.dias_parada || 0) - (b.dias_parada || 0))
         case 'situacao':
-          return situacaoPeso(t, agora) * 100000 + diasVencido(t, agora)
+          return dir * (situacaoPeso(a, agora) - situacaoPeso(b, agora))
         default:
-          return situacaoPeso(t, agora) * 100000 + diasVencido(t, agora) * 100 + (t.aging_dias || 0)
+          return (
+            dir * (situacaoPeso(a, agora) - situacaoPeso(b, agora)) ||
+            (b.aging_dias || 0) - (a.aging_dias || 0)
+          )
       }
-    }
-    return lista.slice().sort((a, b) => {
-      const va = valor(a)
-      const vb = valor(b)
-      if (typeof va === 'string' || typeof vb === 'string') {
-        return String(va).localeCompare(String(vb), 'pt-BR') * sinal
-      }
-      return ((va as number) - (vb as number)) * sinal
     })
-  }, [doProjeto, soAbertas, filtro, busca, coluna, direcao, agora])
+    return copia
+  }, [dados, gid, busca, situacao, ordem, agora])
 
-  function ordenar(c: Coluna) {
-    if (coluna === c) setDirecao((d) => (d === 'asc' ? 'desc' : 'asc'))
-    else {
-      setColuna(c)
-      setDirecao(c === 'titulo' || c === 'responsavel' ? 'asc' : 'desc')
-    }
+  function ordenar(coluna: Coluna) {
+    setOrdem((o) =>
+      o.coluna === coluna
+        ? { coluna, direcao: o.direcao === 'asc' ? 'desc' : 'asc' }
+        : { coluna, direcao: 'asc' },
+    )
   }
 
   if (carregando) return <div className="h-40 animate-pulse rounded-xl border bg-white" />
@@ -209,248 +202,211 @@ function DetalheProjeto({ groupId }: { groupId: number }) {
     )
   if (!dados) return null
 
+  const r = resumir(
+    dados.tarefas.filter((t) => t.projeto_group_id === gid),
+    agora,
+  )
+
   return (
     <div className="space-y-3">
-      <Link
-        to="/projetos"
-        className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" /> Todas as filas
-      </Link>
+      <div className="flex items-center gap-2">
+        <Link
+          to="/projetos"
+          className="inline-flex items-center gap-1 rounded-lg border bg-white px-2 py-1 text-[11px] font-medium hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" /> Filas
+        </Link>
+        <span className="text-xs text-muted-foreground">grupo {gid}</span>
+      </div>
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5">
-        <Numero
-          rotulo="Em aberto"
-          valor={resumo.abertas}
-          quando={quando ? dataHora(quando) : null}
-        />
-        <Numero
-          rotulo="Fora do prazo"
-          valor={resumo.vencidas}
-          tom={resumo.vencidas > 0 ? 'vermelho' : 'verde'}
-          quando={quando ? dataHora(quando) : null}
-          para={`/projetos/${groupId}?filtro=vencidas`}
-        />
-        <Numero
-          rotulo="Mais de 90 dias"
-          valor={resumo.acima90}
-          tom={resumo.acima90 > 0 ? 'vermelho' : 'verde'}
-          quando={quando ? dataHora(quando) : null}
-          para={`/projetos/${groupId}?filtro=acima90`}
-        />
-        <Numero
-          rotulo="Sem prazo"
-          valor={resumo.semPrazo}
-          tom={resumo.semPrazo > 0 ? 'ambar' : 'verde'}
-          quando={quando ? dataHora(quando) : null}
-          para={`/projetos/${groupId}?filtro=sem_prazo`}
-        />
-        <Numero
-          rotulo="Aderência"
-          valor={resumo.aderencia}
-          casas={1}
-          sufixo="%"
-          tom={
-            resumo.aderencia === null
-              ? 'neutro'
-              : resumo.aderencia >= 80
-                ? 'verde'
-                : resumo.aderencia >= 50
-                  ? 'ambar'
-                  : 'vermelho'
-          }
-          quando={quando ? dataHora(quando) : null}
-          detalhe={`${numero(resumo.aderenciaBase)} concluídas com prazo`}
-        />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Numero rotulo="Abertas" valor={r.abertas} tom="neutro" />
+        <Numero rotulo="Vencidas" valor={r.vencidas} tom="vermelho" />
+        <Numero rotulo="Sem prazo" valor={r.semPrazo} tom="ambar" />
+        <Numero rotulo="Acima de 90d" valor={r.acima90} tom="vermelho" />
       </div>
 
       <Secao
-        titulo={projeto ? projeto.nome : `Grupo ${groupId}`}
-        explicacao={`${numero(doProjeto.length)} tarefas lidas no Bitrix · ${numero(resumo.fechadas)} já concluídas · lead time mediano ${
-          resumo.leadMediano === null ? '—' : numero(resumo.leadMediano, 1) + ' dias'
-        }`}
+        titulo={projeto?.nome || 'Fila do projeto'}
+        explicacao="Clique no número da tarefa para abrir direto no Bitrix24."
         quando={quando ? dataHora(quando) : null}
-      >
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[150px] flex-1">
-            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar título, pessoa ou número"
-              className="w-full rounded-lg border border-slate-300 py-1.5 pl-7 pr-2 text-xs outline-none focus:border-slate-900"
-            />
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {[
-              { chave: 'todas', rotulo: 'Todas' },
-              { chave: 'vencidas', rotulo: 'Fora do prazo' },
-              { chave: 'sem_prazo', rotulo: 'Sem prazo' },
-              { chave: 'acima90', rotulo: '+90 dias' },
-              { chave: 'paradas', rotulo: 'Paradas' },
-            ].map((f) => (
-              <button
-                key={f.chave}
-                type="button"
-                onClick={() => {
-                  const p = new URLSearchParams(params)
-                  if (f.chave === 'todas') p.delete('filtro')
-                  else p.set('filtro', f.chave)
-                  setParams(p, { replace: true })
-                }}
-                className={
-                  filtro === f.chave
-                    ? 'rounded-md bg-slate-900 px-2 py-1 text-[11px] font-medium text-white'
-                    : 'rounded-md border px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50'
-                }
-              >
-                {f.rotulo}
-              </button>
-            ))}
-            <button
-              type="button"
-              onClick={() => setSoAbertas((v) => !v)}
-              className={
-                soAbertas
-                  ? 'rounded-md border border-slate-900 px-2 py-1 text-[11px] font-medium text-slate-900'
-                  : 'rounded-md border px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-50'
-              }
+        acao={
+          <div className="flex flex-wrap items-center gap-1">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={busca}
+                onChange={(ev) => setBusca(ev.target.value)}
+                placeholder="título, responsável ou #id"
+                className="w-40 rounded-lg border py-1 pl-7 pr-2 text-[11px] outline-none focus:border-slate-400 sm:w-56"
+              />
+            </div>
+            <select
+              value={situacao}
+              onChange={(ev) => setSituacao(ev.target.value)}
+              className="rounded-lg border px-2 py-1 text-[11px] outline-none focus:border-slate-400"
             >
-              {soAbertas ? 'Só em aberto' : 'Todas as tarefas'}
-            </button>
+              <option value="todas">todas</option>
+              <option value="vencidas">vencidas</option>
+              <option value="sem-prazo">sem prazo</option>
+              <option value="em-dia">em dia</option>
+              <option value="acima90">acima de 90d</option>
+              <option value="paradas">paradas &gt;30d</option>
+            </select>
           </div>
-        </div>
-
+        }
+      >
         {visiveis.length === 0 ? (
           <Vazio
-            titulo="Nenhuma tarefa neste recorte"
-            explicacao="Troque o filtro ou a busca. Isso não significa fila vazia — significa que nenhuma tarefa atende ao filtro escolhido."
+            titulo="Nenhuma tarefa com esse filtro"
+            explicacao="Ajuste a busca ou a situação. O painel não inventa linha: se não há, aparece vazio."
           />
         ) : (
-          <>
-            <Tabela>
-              <thead>
-                <tr>
-                  <ThOrdenavel
-                    rotulo="Situação"
-                    ativo={coluna === 'situacao' || coluna === 'criticidade'}
-                    direcao={direcao}
-                    onClick={() => ordenar('criticidade')}
-                  />
-                  <ThOrdenavel
-                    rotulo="Tarefa"
-                    ativo={coluna === 'titulo'}
-                    direcao={direcao}
-                    onClick={() => ordenar('titulo')}
-                  />
-                  <ThOrdenavel
-                    rotulo="Responsável"
-                    ativo={coluna === 'responsavel'}
-                    direcao={direcao}
-                    onClick={() => ordenar('responsavel')}
-                  />
-                  <ThOrdenavel
-                    rotulo="Prazo"
-                    ativo={coluna === 'prazo'}
-                    direcao={direcao}
-                    onClick={() => ordenar('prazo')}
-                  />
-                  <ThOrdenavel
-                    rotulo="Idade"
-                    alinhamento="right"
-                    ativo={coluna === 'idade'}
-                    direcao={direcao}
-                    onClick={() => ordenar('idade')}
-                  />
-                  <ThOrdenavel
-                    rotulo="Parada"
-                    alinhamento="right"
-                    ativo={coluna === 'parada'}
-                    direcao={direcao}
-                    onClick={() => ordenar('parada')}
-                  />
-                  <th className="sticky top-0 z-10 border-b bg-card px-2 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {visiveis.slice(0, 300).map((t) => {
-                  const tom = semaforoDaTarefa(t, agora)
-                  const link = linkBitrix(dados.portal, t)
-                  return (
-                    <tr key={t.id} className="border-b last:border-0 hover:bg-slate-50">
-                      <td className="whitespace-nowrap px-2 py-2">
-                        {tom === 'vermelho' ? (
-                          <Etiqueta tom="vermelho">
-                            <Ponto tom="vermelho" />
-                            {diasVencido(t, agora) > 0 ? `${diasVencido(t, agora)}d` : 'atraso'}
-                          </Etiqueta>
-                        ) : tom === 'ambar' ? (
-                          <Etiqueta tom="ambar">sem prazo</Etiqueta>
-                        ) : (
-                          <Etiqueta tom="verde">em dia</Etiqueta>
-                        )}
-                      </td>
-                      <td className="max-w-[280px] px-2 py-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] tabular-nums text-muted-foreground">
-                            #{t.id_bitrix}
-                          </span>
-                          {t.reaberta ? (
-                            <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600">
-                              reaberta
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="line-clamp-2 text-xs leading-snug">
-                          {t.titulo || '(sem título)'}
-                        </p>
-                      </td>
-                      <td className="px-2 py-2 text-xs text-slate-600">
-                        {t.responsavel_nome || '—'}
-                      </td>
-                      <td className="whitespace-nowrap px-2 py-2 text-xs tabular-nums text-slate-600">
-                        {t.prazo ? diaMesAno(t.prazo) : '—'}
-                      </td>
-                      <td className="px-2 py-2 text-right text-xs tabular-nums">
-                        {numero(t.aging_dias)}d
-                      </td>
-                      <td className="px-2 py-2 text-right text-xs tabular-nums">
-                        {numero(t.dias_parada)}d
-                      </td>
-                      <td className="px-2 py-2 text-right">
+          <Tabela>
+            <thead>
+              <tr>
+                <ThOrdenavel
+                  rotulo="Situação"
+                  ativo={ordem.coluna === 'situacao'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('situacao')}
+                />
+                <ThOrdenavel
+                  rotulo="Tarefa"
+                  ativo={ordem.coluna === 'titulo'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('titulo')}
+                />
+                <ThOrdenavel
+                  rotulo="Responsável"
+                  ativo={ordem.coluna === 'responsavel'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('responsavel')}
+                />
+                <ThOrdenavel
+                  rotulo="Prazo"
+                  ativo={ordem.coluna === 'prazo'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('prazo')}
+                />
+                <ThOrdenavel
+                  rotulo="Idade"
+                  ativo={ordem.coluna === 'idade'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('idade')}
+                  alinhamento="right"
+                />
+                <ThOrdenavel
+                  rotulo="Parada"
+                  ativo={ordem.coluna === 'parada'}
+                  direcao={ordem.direcao}
+                  onClick={() => ordenar('parada')}
+                  alinhamento="right"
+                />
+                <th className="sticky top-0 z-10 border-b bg-card px-2 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {visiveis.slice(0, 300).map((t) => {
+                const tom = semaforoDaTarefa(t, agora)
+                const link = linkBitrixTarefa(dados.portal, t.id_bitrix)
+                return (
+                  <tr key={t.id} className="border-b last:border-0 hover:bg-slate-50">
+                    <td className="whitespace-nowrap px-2 py-2">
+                      {tom === 'vermelho' ? (
+                        <Etiqueta tom="vermelho">
+                          <Ponto tom="vermelho" />
+                          {diasVencido(t, agora) > 0 ? `${diasVencido(t, agora)}d` : 'atraso'}
+                        </Etiqueta>
+                      ) : tom === 'ambar' ? (
+                        <Etiqueta tom="ambar">sem prazo</Etiqueta>
+                      ) : (
+                        <Etiqueta tom="verde">em dia</Etiqueta>
+                      )}
+                    </td>
+                    <td className="max-w-[280px] px-2 py-2">
+                      <div className="flex items-center gap-1.5">
                         {link ? (
                           <a
                             href={link}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-slate-700 hover:underline"
+                            className="text-[10px] font-semibold tabular-nums text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-[#0F172A] hover:decoration-slate-600"
+                            title={`Abrir a tarefa #${t.id_bitrix} no Bitrix24`}
                           >
-                            abrir <ArrowUpRight className="h-3 w-3" />
+                            #{t.id_bitrix}
                           </a>
                         ) : (
-                          <span className="text-[10px] text-muted-foreground">sem link</span>
+                          <span className="text-[10px] tabular-nums text-muted-foreground">
+                            #{t.id_bitrix}
+                          </span>
                         )}
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </Tabela>
-            {visiveis.length > 300 ? (
-              <p className="mt-2 text-[11px] text-muted-foreground">
-                Mostrando 300 de {numero(visiveis.length)}. Use a busca ou o filtro para estreitar.
-              </p>
-            ) : null}
-          </>
+                        {t.reaberta ? (
+                          <span className="rounded bg-slate-100 px-1 text-[10px] text-slate-600">
+                            reaberta
+                          </span>
+                        ) : null}
+                      </div>
+                      {link ? (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="line-clamp-2 text-xs leading-snug hover:text-[#0F172A] hover:underline"
+                          title={`Abrir a tarefa #${t.id_bitrix} no Bitrix24`}
+                        >
+                          {t.titulo || '(sem título)'}
+                        </a>
+                      ) : (
+                        <p className="line-clamp-2 text-xs leading-snug">
+                          {t.titulo || '(sem título)'}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-2 py-2 text-xs text-slate-600">
+                      {t.responsavel_nome || '—'}
+                    </td>
+                    <td className="whitespace-nowrap px-2 py-2 text-xs tabular-nums text-slate-600">
+                      {t.prazo ? diaMesAno(t.prazo) : '—'}
+                    </td>
+                    <td className="px-2 py-2 text-right text-xs tabular-nums">
+                      {numero(t.aging_dias)}d
+                    </td>
+                    <td className="px-2 py-2 text-right text-xs tabular-nums">
+                      {numero(t.dias_parada)}d
+                    </td>
+                    <td className="px-2 py-2 text-right">
+                      {link ? (
+                        <a
+                          href={link}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-slate-700 hover:underline"
+                        >
+                          abrir <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[10px] text-muted-foreground">sem link</span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </Tabela>
         )}
+        {visiveis.length > 300 ? (
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Mostrando as 300 mais críticas de {numero(visiveis.length)}. Use a busca para achar uma
+            tarefa específica.
+          </p>
+        ) : null}
       </Secao>
     </div>
   )
 }
 
 export default function Projetos() {
-  const { group } = useParams()
-  const grupo = group ? parseInt(group, 10) : null
-  if (grupo && !isNaN(grupo)) return <DetalheProjeto groupId={grupo} />
-  return <ListaProjetos />
+  const { grupo } = useParams()
+  return grupo ? <FilaDoProjeto /> : <ListaProjetos />
 }

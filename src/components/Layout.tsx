@@ -1,6 +1,10 @@
-/* Moldura do painel: marca, navegação e o frescor do dado.
-   No celular a navegação fica na barra de baixo (alcance do polegar); no desktop, no topo. */
-import { useEffect, useState } from 'react'
+/* Moldura do painel: marca, navegação, o frescor do dado e o botão Atualizar.
+   No celular a navegação fica na barra de baixo (alcance do polegar); no desktop, no topo.
+
+   O botão Atualizar dispara a sincronização NO N8N, não no assistente: o pedido
+   do Glaucio é que a busca não consuma crédito do meu serviço. Quem lê o Bitrix
+   é o workflow do N8N, que ele já mantém. */
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   BarChart3,
@@ -11,10 +15,12 @@ import {
   Menu,
   Upload,
   ShieldCheck,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { sair, useSessao } from '@/lib/auth'
-import { dataHora } from '@/lib/bi'
+import { dataHora, estadoDoCanal, sincronizarPeloN8n, Canal } from '@/lib/bi'
 import pb from '@/lib/pocketbase/client'
 
 const ITENS = [
@@ -29,21 +35,61 @@ export default function Layout() {
   const navegar = useNavigate()
   const [coletado, setColetado] = useState<string | null>(null)
   const [menuAberto, setMenuAberto] = useState(false)
+  const [canal, setCanal] = useState<Canal | null>(null)
+  const [atualizando, setAtualizando] = useState(false)
+  const [recado, setRecado] = useState<string | null>(null)
+  const [recadoRuim, setRecadoRuim] = useState(false)
 
-  // frescor do dado: uma consulta estreita ao log de coletas, não a foto inteira
-  useEffect(() => {
-    let vivo = true
+  const lerFrescor = useCallback(() => {
     pb.collection('bhc_sync_log')
       .getList(1, 1, { sort: '-terminado_em,-iniciado_em', requestKey: null })
       .then((r) => {
         const l: any = r.items[0]
-        if (vivo) setColetado(l?.terminado_em || l?.iniciado_em || null)
+        setColetado(l?.terminado_em || l?.iniciado_em || null)
       })
       .catch(() => {})
+  }, [])
+
+  // frescor do dado: uma consulta estreita ao log de coletas, não a foto inteira
+  useEffect(() => {
+    lerFrescor()
+  }, [local.pathname, lerFrescor])
+
+  // estado do canal: só quando a sessão é de administrador
+  useEffect(() => {
+    if (!usuario?.admin) return
+    let vivo = true
+    estadoDoCanal().then((c) => {
+      if (vivo) setCanal(c)
+    })
     return () => {
       vivo = false
     }
-  }, [local.pathname])
+  }, [usuario?.admin])
+
+  async function atualizar() {
+    setAtualizando(true)
+    setRecado(null)
+    setRecadoRuim(false)
+    try {
+      const r = await sincronizarPeloN8n()
+      setRecado(r.mensagem || 'Sincronização concluída.')
+      setRecadoRuim(!r.ok)
+      // relê o frescor e recarrega a tela para o número novo aparecer
+      lerFrescor()
+      window.setTimeout(() => {
+        if (local.pathname) navegar(local.pathname, { replace: true })
+        window.location.reload()
+      }, 1200)
+    } catch (err: any) {
+      setRecado(err?.message || 'A atualização não completou.')
+      setRecadoRuim(true)
+    } finally {
+      setAtualizando(false)
+    }
+  }
+
+  const canalOk = canal?.ok === true
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 pb-16 text-foreground lg:pb-0">
@@ -86,6 +132,21 @@ export default function Layout() {
 
           <button
             type="button"
+            onClick={atualizar}
+            disabled={atualizando || (usuario?.admin === true && canal !== null && !canalOk)}
+            title={
+              usuario?.admin && canal && !canalOk
+                ? `Canal do N8N indisponível: ${canal.mensagem}`
+                : 'Buscar o estado de agora no Bitrix24 (pelo N8N)'
+            }
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-500 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw className={cn('h-3.5 w-3.5', atualizando && 'animate-spin')} />
+            <span className="hidden sm:inline">{atualizando ? 'Buscando…' : 'Atualizar'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMenuAberto((v) => !v)}
             className="rounded-lg border border-white/20 p-1.5 text-slate-200 hover:bg-white/10"
             aria-label="Conta e mais"
@@ -93,6 +154,26 @@ export default function Layout() {
             <Menu className="h-4 w-4" />
           </button>
         </div>
+
+        {recado ? (
+          <div
+            className={cn(
+              'border-t px-3 py-1.5 text-[11px] sm:px-5',
+              recadoRuim
+                ? 'border-red-900 bg-red-950 text-red-200'
+                : 'border-emerald-900 bg-emerald-950 text-emerald-200',
+            )}
+          >
+            <div className="mx-auto flex w-full max-w-6xl items-center gap-1.5">
+              {recadoRuim ? (
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="min-w-0 truncate">{recado}</span>
+            </div>
+          </div>
+        ) : null}
 
         {menuAberto ? (
           <div className="border-t border-white/10 bg-[#0F172A] px-3 py-2 text-xs sm:px-5">
@@ -137,6 +218,13 @@ export default function Layout() {
                 </button>
               </div>
             </div>
+            {canal ? (
+              <div className="mx-auto mt-1.5 w-full max-w-6xl text-[10px] text-slate-500">
+                {canalOk
+                  ? 'Canal de atualização: N8N respondendo e Bitrix acessível.'
+                  : `Canal de atualização indisponível — ${canal.mensagem}. A busca usa o N8N, então sem ele o botão fica travado.`}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </header>

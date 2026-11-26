@@ -123,6 +123,22 @@ type Barras = {
   movimentadas: null
   movimentadas_nota: string
 }
+/* BRIEF C (26/11/2026 — pedido do Glaucio): "TOTAL ATRIBUÍDO x RESOLVIDO NO
+   MÊS". A fila de uma pessoa ao lado do que ela ENTREGOU no mês. O card antigo
+   ("Carga por pessoa") só mostrava a fila: quem tem 120 abertas e entrega 24
+   aparecia igual a quem tem 120 e entrega zero. */
+type CargaMes = {
+  pessoas: { nome: string; nome_curto: string; atribuido: number; resolvido: number }[]
+  pessoas_total: number
+  restantes: number
+  restantes_atribuido: number
+  restantes_resolvido: number
+  total_atribuido: number
+  total_resolvido: number
+  total_do_projeto: boolean
+  mes_rotulo: string
+  erro: string | null
+}
 type Grafico = {
   status: { rotulo: string; total: number }[]
   responsaveis: { nome: string; total: number; vencidas: number; pct?: number | null }[]
@@ -130,6 +146,7 @@ type Grafico = {
   responsaveis_restantes_tarefas?: number
   total: number
   barras?: Barras
+  carga_mes?: CargaMes | null
 }
 type ColunaLista = {
   chave: string
@@ -1733,7 +1750,7 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
   const g = dados.grafico
   if (!g) return <SemPayload nome="Status e carga" />
   const totalS = g.status.reduce((s, x) => s + x.total, 0) || 1
-  const totalR = Math.max(1, ...g.responsaveis.map((r) => r.total))
+
   const R = 60
   const C = 2 * Math.PI * R
   let acumulado = 0
@@ -1864,66 +1881,162 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
             </div>
           )}
         </Caixa>
-        <Caixa titulo="Carga por pessoa">
-          {!g.responsaveis.length ? (
-            <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
-              Nenhuma tarefa atribuída.
-            </span>
-          ) : (
-            <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-              {g.responsaveis.map((r) => (
-                <li
-                  key={r.nome}
-                  className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                  style={{ gap: '0.6vw' }}
-                >
-                  <span
-                    className="min-w-0 truncate text-slate-300"
-                    style={{ width: '34%', fontSize: fs(1.75, 0.74, 1.25) }}
-                    title={r.nome}
-                  >
-                    {r.nome}
-                  </span>
-                  <span
-                    className="h-[0.6vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
-                    style={{ minHeight: '4px' }}
-                  >
-                    <span
-                      className="flex h-full rounded-full"
-                      style={{ width: `${(r.total / totalR) * 100}%`, backgroundColor: AZUL }}
-                    >
-                      <span
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${r.total ? (r.vencidas / r.total) * 100 : 0}%`,
-                          backgroundColor: VERMELHO,
-                        }}
-                      />
-                    </span>
-                  </span>
-                  <span
-                    className="shrink-0 text-right font-bold tabular-nums"
-                    style={{ fontSize: fs(1.85, 0.78, 1.35), minWidth: '2.2em' }}
-                  >
-                    {r.total}
-                  </span>
-                </li>
-              ))}
-              {g.responsaveis_restantes > 0 ? (
-                <li
-                  className="min-h-0 shrink-0 truncate text-slate-500"
-                  style={{ fontSize: fs(1.4, 0.6, 1) }}
-                >
-                  {/* soma das barras + este resto = total de abertas do card */}+
-                  {g.responsaveis_restantes} pessoa(s) com {g.responsaveis_restantes_tarefas || 0}{' '}
-                  tarefa(s)
-                </li>
-              ) : null}
-            </ul>
-          )}
-        </Caixa>
+        <CargaMesCard dados={g.carga_mes} mes={b?.mes_rotulo} />
       </Linha>
     </div>
+  )
+}
+
+/* ATRIBUÍDO x RESOLVIDO NO MÊS (BRIEF C, 26/11/2026 — pedido do Glaucio).
+   Cada pessoa com DUAS barras: a fila na mão dela hoje (azul) e o que ela
+   fechou no mês corrente (verde), com o número em cima de cada barra.
+   O que não é estilo, é conteúdo:
+   - resolvido = 0 aparece com o zero escrito e a barra de comprimento zero:
+     é exatamente o caso que interessa, esconder a barra seria esconder o dado.
+   - uma escala só para as duas barras (o maior valor entre todas), senão duas
+     barras do mesmo tamanho significariam números diferentes.
+   - o rodapé diz se o total é da TELA ou do PROJETO: com gente fora da tela,
+     151 embaixo de barras que somam 149 é mentira por omissão.
+   - nenhum título de tarefa: é contagem por pessoa (LGPD). */
+function CargaMesCard({ dados, mes }: { dados?: CargaMes | null; mes?: string }) {
+  const rotuloMes = dados?.mes_rotulo || mes || 'mês corrente'
+  const titulo = `Atribuído x resolvido · ${rotuloMes}`
+  if (!dados) {
+    return (
+      <Caixa titulo={titulo}>
+        <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+          Este slide ainda não trouxe o recorte por pessoa.
+        </span>
+      </Caixa>
+    )
+  }
+  const P = dados.pessoas || []
+  const escala = Math.max(1, ...P.map((p) => Math.max(p.atribuido, p.resolvido)))
+  return (
+    <Caixa titulo={titulo}>
+      {!P.length ? (
+        <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+          Nenhuma tarefa atribuída.
+        </span>
+      ) : (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div
+            className="flex min-w-0 shrink-0 items-center text-slate-400"
+            style={{ gap: '0.9vw', fontSize: fs(1.4, 0.6, 0.98) }}
+          >
+            <span className="flex items-center" style={{ gap: '0.3vw' }}>
+              <span
+                className="shrink-0 rounded-sm"
+                style={{
+                  width: '1.3vh',
+                  height: '1.3vh',
+                  minWidth: 8,
+                  minHeight: 8,
+                  backgroundColor: AZUL,
+                }}
+              />
+              atribuído hoje
+            </span>
+            <span className="flex items-center" style={{ gap: '0.3vw' }}>
+              <span
+                className="shrink-0 rounded-sm"
+                style={{
+                  width: '1.3vh',
+                  height: '1.3vh',
+                  minWidth: 8,
+                  minHeight: 8,
+                  backgroundColor: VERDE,
+                }}
+              />
+              resolvido no mês
+            </span>
+          </div>
+          <ul className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: '0.5vh' }}>
+            {P.map((p) => (
+              <li
+                key={p.nome}
+                className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+                style={{ gap: '0.7vw' }}
+              >
+                <span
+                  className="min-w-0 shrink-0 truncate text-slate-300"
+                  title={`${p.nome} — ${p.atribuido} atribuídas hoje, ${p.resolvido} resolvidas em ${rotuloMes}`}
+                  style={{ width: '25%', fontSize: fs(1.7, 0.72, 1.18) }}
+                >
+                  {p.nome_curto || p.nome}
+                </span>
+                <span
+                  className="flex min-h-0 min-w-0 flex-1 flex-col justify-center"
+                  style={{ gap: '0.3vh' }}
+                >
+                  <BarraComNumero
+                    valor={p.atribuido}
+                    escala={escala}
+                    cor={AZUL}
+                    rotulo="atribuído hoje"
+                  />
+                  <BarraComNumero
+                    valor={p.resolvido}
+                    escala={escala}
+                    cor={VERDE}
+                    rotulo="resolvido no mês"
+                  />
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div
+            className="flex min-w-0 shrink-0 items-end justify-between text-slate-500"
+            style={{ gap: '0.6vw', fontSize: fs(1.35, 0.58, 0.96) }}
+          >
+            <span className="min-w-0 truncate">
+              {dados.restantes > 0
+                ? `+${dados.restantes} pessoa(s) · +${dados.restantes_atribuido} atribuídas · +${dados.restantes_resolvido} resolvidas`
+                : 'todos aparecem acima'}
+            </span>
+            <span className="shrink-0 whitespace-nowrap tabular-nums text-slate-400">
+              {dados.total_do_projeto ? 'total do projeto' : 'total na tela'}:{' '}
+              {dados.total_atribuido} atribuídas · {dados.total_resolvido} resolvidas
+            </span>
+          </div>
+        </div>
+      )}
+    </Caixa>
+  )
+}
+
+/* Uma barra com o número EM CIMA dela. Zero tem número escrito e barra de
+   comprimento zero — nunca "barra que sumiu". */
+function BarraComNumero({
+  valor,
+  escala,
+  cor,
+  rotulo,
+}: {
+  valor: number
+  escala: number
+  cor: string
+  rotulo: string
+}) {
+  const pct = escala > 0 ? Math.max(0, Math.min(100, (valor / escala) * 100)) : 0
+  return (
+    <span className="flex min-w-0 flex-col justify-end" title={`${rotulo}: ${valor}`}>
+      <span
+        className="font-bold leading-none tabular-nums text-slate-100"
+        style={{ fontSize: fs(1.5, 0.62, 1.05) }}
+      >
+        {valor}
+      </span>
+      <span
+        className="mt-[0.2vh] w-full min-w-0 overflow-hidden rounded-full bg-slate-800"
+        style={{ height: '0.85vh', minHeight: '7px' }}
+      >
+        <span
+          className="block h-full rounded-full"
+          style={{ width: `${pct}%`, backgroundColor: cor, minWidth: valor > 0 ? 3 : 0 }}
+        />
+      </span>
+    </span>
   )
 }
 

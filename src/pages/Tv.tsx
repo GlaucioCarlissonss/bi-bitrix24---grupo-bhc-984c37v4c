@@ -30,6 +30,9 @@ const RECARGA_POR_EVENTO_MS = 900
 const LIMITE_FALHAS = 3
 const IDADE_MAXIMA_MS = CICLO_MS * LIMITE_FALHAS
 const FRESCO_MS = 40 * 60 * 1000
+/* acima disto o dado não é só "não fresco": é PARADO, e a TV avisa por escrito.
+   Uma hora porque o painel roda de dia: duas sincronizações perdidas seguidas. */
+const PARADO_MS = 60 * 60 * 1000
 const RETOMADA_MS = 60000
 const SEGUNDOS_PADRAO = 60
 /* Piso de SEGURANÇA desta tela, não o piso de produto: 30 s é a regra de quem
@@ -602,13 +605,19 @@ export default function Tv() {
           >
             {new Date(agora).toLocaleTimeString('pt-BR', { timeZone: TZ })}
           </div>
+          {/* DOIS RELÓGIOS DIFERENTES — o número sozinho confundia (26/11/2026).
+              "próxima leitura em 0:15" conta até a TV BUSCAR dado novo;
+              "lido há 17s" conta desde a última busca. Eles nunca coincidem, e
+              lado a lado pareciam contradição. Agora cada um diz o que é, e o
+              rótulo do segundo sai do selo: o selo diz a IDADE DO DADO, e o
+              "lido há" diz quando a TELA perguntou. */}
           <div
             className="mt-[0.4vh] font-semibold tabular-nums text-slate-300"
             style={{ fontSize: fs(2.1, 0.95, 1.45) }}
           >
             {proximaEm === null
-              ? 'lendo agora'
-              : `próxima leitura em ${contarParaBaixo(proximaEm - agora)}`}
+              ? 'buscando agora'
+              : `busca da tela em ${contarParaBaixo(proximaEm - agora)}`}
           </div>
         </div>
       </header>
@@ -634,6 +643,19 @@ export default function Tv() {
           </span>
         </div>
         <div className="flex items-center gap-2">
+          {/* DADO PARADO — aviso explícito (26/11/2026). Antes, com o dado velho,
+              o único sinal era o selo trocar de "ao vivo" para "dado de 14:31":
+              discreto demais para uma parede. Quando passou de uma hora, quem
+              olha de longe precisa SABER que o número não é de agora. */}
+          {dados && idadeDado !== null && idadeDado >= PARADO_MS ? (
+            <span
+              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-red-500 px-2 font-bold uppercase text-white"
+              style={{ fontSize: fs(1.75, 0.75, 1.15), letterSpacing: '0.05em' }}
+              title="O dado desta tela não é de agora: a sincronização não rodou"
+            >
+              dado parado há {durCurta(idadeDado)}
+            </span>
+          ) : null}
           {/* o selo fala da IDADE DO DADO, e a trava vence o frescor: um slide
               que parou de ler não pode dizer "ao vivo" sob a faixa vermelha */}
           <span
@@ -664,7 +686,7 @@ export default function Tv() {
             className="truncate font-medium text-slate-400"
             style={{ fontSize: fs(1.8, 0.8, 1.2) }}
           >
-            lido há {lidoEm === null ? '—' : durCurta(idadeLeitura || 0)}
+            tela leu há {lidoEm === null ? '—' : durCurta(idadeLeitura || 0)}
           </span>
         </div>
       </div>

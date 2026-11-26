@@ -1746,7 +1746,11 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
           gráfico de área em branco na visão principal. Aqui a barra é
           proporção de FLEX (flex-grow), que não depende de o pai ter altura
           definida — se o card encolher, a barra encolhe junto. */}
-      <Linha className="shrink-0" style={{ height: '32vh' }}>
+      {/* 17vh = metade dos 32vh de antes. O espaço liberado vai para o card
+          ATRIBUÍDO x RESOLVIDO (BRIEF C, 26/11/2026), que precisa de 7 linhas
+          de duas barras e não cabia na altura antiga. O aviso "sem este dado
+          no Bitrix" continua, só menor. */}
+      <Linha className="shrink-0" style={{ height: '17vh' }}>
         <Caixa titulo="Criadas por dia · 14 dias">
           <BarrasDia
             itens={(b?.criadas || []).map((d) => ({ dia: d.dia, valor: d.total }))}

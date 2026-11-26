@@ -1091,7 +1091,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // velho por até 30 s, e no caso da privacidade isso é vazamento, não atraso).
   var assinatura =
     grupos.join(',') +
-    '|v75|' +
+    '|v76|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0')
@@ -1799,6 +1799,169 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       }
     }
 
+    // ================== NOMES POR bitrix_id ==================
+    // bhc_tarefas.responsavel_nome vem vazio em parte das linhas (medido
+    // 26/11: 32 das 40 fechadas de novembro no 331). O nome por bitrix_id em
+    // bhc_responsaveis resolve os DOIS lados com o MESMO nome, que e o que faz
+    // "atribuido" e "resolvido" caírem na mesma linha da pessoa certa.
+    // "Usuario 123" e placeholder do Bitrix, nao e nome: cai no balde
+    // "Sem responsavel" em vez de virar gente na parede.
+    var mapaNomes = null
+    function nomesPorRid() {
+      if (mapaNomes) return mapaNomes
+      var m = {}
+      try {
+        var rs = ler('bhc_responsaveis', 'bitrix_id > 0', ['bitrix_id', 'nome'])
+        for (var iN = 0; iN < rs.length; iN++) {
+          var idN = String(n(rs[iN].bitrix_id))
+          var nmN = String(rs[iN].nome || '').trim()
+          if (!nmN) continue
+          var atualN = m[idN] || ''
+          var atualRuim = !atualN || /^(Usu[aá]rio)\s+\d+$/i.test(atualN)
+          var novoBom = !/^(Usu[aá]rio)\s+\d+$/i.test(nmN)
+          if (!atualN || (atualRuim && novoBom)) m[idN] = nmN
+        }
+      } catch (errNom) {
+        $app.logger().warn('bhc tv: nomes por rid falharam', 'erro', String(errNom))
+      }
+      mapaNomes = m
+      return m
+    }
+    function nomePessoa(rid, daTarefa) {
+      var m = nomesPorRid()
+      var nm = String(m[String(rid)] || daTarefa || '').trim()
+      if (!nm || /^(Usu[aá]rio)\s+\d+$/i.test(nm)) return ''
+      return nm
+    }
+    // "Dayvson Jose Rocha da Silva" -> "Dayvson Jose Rocha…": a partir de 3
+    // palavras abrevia, mas o PRIMEIRO nome nunca sai — e por ele que a equipe
+    // chama a pessoa na sala.
+    function nomeCurto(nm) {
+      var p = String(nm || '').split(/\s+/)
+      var out = []
+      for (var iC = 0; iC < p.length; iC++) if (p[iC]) out.push(p[iC])
+      if (out.length <= 3) return out.join(' ')
+      return out.slice(0, 3).join(' ') + '…'
+    }
+
+    // ================== TOTAL ATRIBUIDO x RESOLVIDO NO MES ==================
+    // BRIEF C (tarefa da DONA, 26/11/2026). O card "Carga por pessoa" mostrava
+    // so a fila. Fila sozinha nao diz se a pessoa ENTREGA: 120 abertas de quem
+    // resolve 24 no mes e uma coisa, de quem resolve 0 e outra.
+    //   atribuido = abertas hoje (a fila na mao)
+    //   resolvido = fechadas no mes corrente (fechada_em, fuso -03)
+    // Nenhum titulo de tarefa aqui: e contagem por pessoa (LGPD).
+    function montarCargaMes(tarefas, gid) {
+      var nomesMesC = [
+        'janeiro',
+        'fevereiro',
+        'marco',
+        'abril',
+        'maio',
+        'junho',
+        'julho',
+        'agosto',
+        'setembro',
+        'outubro',
+        'novembro',
+        'dezembro',
+      ]
+      var hjC = new Date(agora - 3 * 3600 * 1000)
+      var anoC = hjC.getUTCFullYear()
+      var mesC = hjC.getUTCMonth()
+      // 00:00 do dia 1 no fuso -03 = 03:00 UTC
+      var inicioMesMs = Date.UTC(anoC, mesC, 1) + 3 * 3600 * 1000
+      var filtroGC = ''
+      if (gid === null || gid === undefined) {
+        var partesC = []
+        for (var igC = 0; igC < grupos.length; igC++)
+          partesC.push('projeto_group_id = ' + grupos[igC])
+        filtroGC =
+          '(' + (partesC.length ? partesC.join(' || ') : 'projeto_group_id = -999999') + ')'
+      } else {
+        filtroGC = 'projeto_group_id = ' + gid
+      }
+
+      var baldes = {}
+      function balde(nome) {
+        var ch = nome || 'Sem responsável'
+        if (!baldes[ch]) baldes[ch] = { nome: ch, atribuido: 0, resolvido: 0 }
+        return baldes[ch]
+      }
+      for (var iA = 0; iA < tarefas.length; iA++) {
+        balde(nomePessoa(tarefas[iA].rid, tarefas[iA].rnome)).atribuido++
+      }
+
+      // Fechadas do mes: uma leitura paginada. Tarefa reaberta tem fechada_em
+      // preenchido e aberta = true; ela NAO e resolvida (voltou para a fila),
+      // entao o filtro exige aberta = false — senao o mesmo item contaria como
+      // atribuido E resolvido.
+      var fechadasMes = []
+      var erroFechadas = null
+      try {
+        fechadasMes = ler(
+          'bhc_tarefas',
+          'aberta = false && removida != true && ' +
+            filtroGC +
+            ' && fechada_em >= "' +
+            isoDe(inicioMesMs) +
+            '"',
+          ['responsavel_id', 'responsavel_nome'],
+        )
+      } catch (errFC) {
+        erroFechadas = String(errFC)
+        $app.logger().warn('bhc tv: fechadas do mes falharam', 'erro', erroFechadas)
+      }
+      for (var iF = 0; iF < fechadasMes.length; iF++) {
+        balde(nomePessoa(fechadasMes[iF].responsavel_id, fechadasMes[iF].responsavel_nome))
+          .resolvido++
+      }
+
+      var linhas = []
+      var chavesB = Object.keys(baldes)
+      for (var iB = 0; iB < chavesB.length; iB++) linhas.push(baldes[chavesB[iB]])
+      for (var iB2 = 0; iB2 < linhas.length; iB2++)
+        linhas[iB2].nome_curto = nomeCurto(linhas[iB2].nome)
+      // ORDEM: ATRIBUIDO desc (pedido do Glaucio). Empate: quem mais resolve,
+      // depois alfabetico — assim a parede nao troca de lugar sozinha.
+      linhas.sort(function (a, b) {
+        if (b.atribuido !== a.atribuido) return b.atribuido - a.atribuido
+        if (b.resolvido !== a.resolvido) return b.resolvido - a.resolvido
+        return a.nome < b.nome ? -1 : a.nome > b.nome ? 1 : 0
+      })
+
+      var totalA = 0
+      var totalR = 0
+      for (var iT = 0; iT < linhas.length; iT++) {
+        totalA += linhas[iT].atribuido
+        totalR += linhas[iT].resolvido
+      }
+      var TETO_CARGA_MES = 7
+      var topo = linhas.slice(0, TETO_CARGA_MES)
+      var restantes = linhas.slice(TETO_CARGA_MES)
+      var restoA = 0
+      var restoR = 0
+      for (var iR = 0; iR < restantes.length; iR++) {
+        restoA += restantes[iR].atribuido
+        restoR += restantes[iR].resolvido
+      }
+      return {
+        pessoas: topo,
+        pessoas_total: linhas.length,
+        restantes: restantes.length,
+        restantes_atribuido: restoA,
+        restantes_resolvido: restoR,
+        total_atribuido: totalA,
+        total_resolvido: totalR,
+        // Com gente fora da tela o total NAO e a soma das barras visiveis. A
+        // tela precisa dizer isso com essas palavras, senao a parede mostra 151
+        // embaixo de barras que somam 149.
+        total_do_projeto: restantes.length > 0,
+        mes_rotulo: nomesMesC[mesC] + ' de ' + anoC,
+        erro: erroFechadas,
+      }
+    }
+
     function montarGrafico(tarefas, gid) {
       // sem título aqui de propósito: são contagens, e contagem não identifica
       // ninguém. É o único template que um painel sem tela_privada mostra sem
@@ -1851,6 +2014,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         responsaveis_restantes_tarefas: restantesT,
         total: tarefas.length,
         barras: montarBarras(gid),
+        // BRIEF C: ATRIBUIDO x RESOLVIDO NO MES (substitui "Carga por pessoa")
+        carga_mes: montarCargaMes(tarefas, gid),
       }
     }
 

@@ -77,7 +77,9 @@ migrate(
           ' SUM(CASE WHEN aberta = 1 THEN 1 ELSE 0 END) AS abertas, ' +
           " SUM(CASE WHEN aberta = 1 AND prazo IS NOT NULL AND prazo != '' AND prazo < {:agora} THEN 1 ELSE 0 END) AS vencidas, " +
           " SUM(CASE WHEN aberta = 0 AND fechada_em IS NOT NULL AND fechada_em != '' AND fechada_em >= {:corte} THEN 1 ELSE 0 END) AS fechadas_30d, " +
-          ' COUNT(*) AS total, AVG(CASE WHEN aberta = 1 THEN aging_dias ELSE NULL END) AS idade_mediana_abertas, ' +
+          // AVG volta NULL quando a pessoa só tem tarefa fechada, e a coluna é
+          // NOT NULL no SQLite: COALESCE resolve sem mentir (0 = não há aberta).
+          ' COUNT(*) AS total, COALESCE(AVG(CASE WHEN aberta = 1 THEN aging_dias ELSE NULL END), 0) AS idade_mediana_abertas, ' +
           ' {:agora} AS created, {:agora} AS updated ' +
           'FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0) AND responsavel_id > 0 ' +
           'GROUP BY responsavel_id',

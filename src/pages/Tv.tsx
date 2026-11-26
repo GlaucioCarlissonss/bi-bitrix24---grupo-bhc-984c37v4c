@@ -1328,6 +1328,20 @@ function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; di
  * ========================================================================== */
 
 const AZUL = '#38bdf8'
+const CINZA_SEM_PRAZO = '#64748b'
+
+/* COR DA BARRA DO GANTT — a função existia só como CHAMADA (26/11/2026).
+   `corBarra(it)` era usada em dois lugares e nunca foi declarada, então o
+   componente inteiro explodia com "ReferenceError: corBarra is not defined".
+   Como o erro acontece na renderização do slide, o React derrubava a árvore
+   toda e a TV ficava BRANCA — o print mostrando só o selo do Skip é isso.
+   Quem olha a parede não vê erro: vê uma tela em branco.
+   Regra: vencida = vermelho; com prazo no futuro = azul; sem prazo = cinza
+   (nunca vermelho — sem prazo não é atraso). */
+function corBarra(it: { vencida?: boolean; sem_prazo?: boolean }): string {
+  if (it.sem_prazo) return CINZA_SEM_PRAZO
+  return it.vencida ? VERMELHO : AZUL
+}
 const VIOLETA = '#7c3aed'
 
 /* Legenda do recorte: explica o teto SEM esconder o total. "18 de 667" é a

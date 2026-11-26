@@ -1002,8 +1002,35 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         ],
       }
     }
-    /* SÉRIE SEMANAL: 13 semanas a partir das datas reais das tarefas */
-    function serieSemanalDe(tarefas) {
+    /* SÉRIE SEMANAL — lida da COLEÇÃO bhc_serie_semana (26/11/2026).
+       Calcular aqui dentro falhou por três caminhos: filtro composto volta
+       zero; `new Date()` não aceita 'AAAA-MM-DD HH:MM:SS.000Z' (tem espaço,
+       não 'T'); e SQL cru dá panic do Go. O cálculo mora na rota
+       /backend/v1/bhc-serie-refresh, que grava na coleção — aqui só se LÊ. */
+    function serieDaColecao(gid) {
+      try {
+        var regs = $app.findRecordsByFilter('bhc_serie_semana', 'grupo = ' + gid, 'chave', 30, 0)
+        var out = []
+        for (var i = 0; i < regs.length; i++) {
+          out.push({
+            semana: regs[i].getString('semana'),
+            criadas: regs[i].getInt('criadas'),
+            fechadas: regs[i].getInt('fechadas'),
+            media_criadas: regs[i].getNumber('media_criadas'),
+            media_fechadas: regs[i].getNumber('media_fechadas'),
+            total_projeto: regs[i].getInt('total_projeto'),
+          })
+        }
+        return out
+      } catch (errSC) {
+        $app.logger().warn('bhc tv: serie da colecao falhou', 'erro', String(errSC))
+        return []
+      }
+    }
+
+    function serieSemanalDe(tarefas, gid) {
+      var daColecao = serieDaColecao(gid)
+      if (daColecao.length) return daColecao
       function semana(ms) {
         var d = new Date(ms)
         var um = new Date(d.getFullYear(), 0, 1)

@@ -180,7 +180,12 @@ routerAdd('GET', '/backend/v1/bhc-serie-refresh', (e) => {
         var reg = new Record(col)
         reg.set('grupo', gid)
         reg.set('chave', it.chave)
-        reg.set('semana', rotuloDe(it.dia) || it.chave)
+        /* rótulo 'dd/mm' + ano curto: sem o ano, duas semanas de meses
+           diferentes caíam no mesmo '04/10' e a parede mostrava 13 barras com
+           rótulos repetidos (medido: 04/10 e 25/10 apareciam duas vezes). */
+        var rot = rotuloDe(it.dia) || it.chave
+        var anoCurto = String(it.chave).slice(2, 4)
+        reg.set('semana', rot + '/' + anoCurto)
         reg.set('criadas', it.criadas)
         reg.set('fechadas', it.fechadas)
         reg.set('media_criadas', Math.round((somaC / qtdW) * 10) / 10)

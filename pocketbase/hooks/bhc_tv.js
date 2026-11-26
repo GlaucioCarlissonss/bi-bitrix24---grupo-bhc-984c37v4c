@@ -1,34 +1,255 @@
-// MODO TV — gestão à vista, sem login, com chave POR PAINEL.
+// MODO TV — gestão à vista, sem login, com chave POR PAINEL e AGORA COM
+// TEMPLATES DE VISUAL POR PROJETO (tarefa da DONA, 26/11/2026).
 //
-// O QUE MUDOU EM 25/11/2026 (tarefa da DONA, Skip 82588):
-//   - a base vai a ~3.585 abertas em 57 grupos (~13.450 no total). A versão
-//     anterior lia TODAS as tarefas a cada pedido, e cada slide era um pedido.
-//     Agora UMA agregação por painel (todos os grupos marcados de uma vez) fica
-//     30 s em bhc_tv_cache; cada slide só recorta esse resultado. Um painel de
-//     57 projetos custa uma leitura de 3.585 abertas a cada 30 s, não 58.
-//   - cada painel tem o SEU token e a SUA lista de grupos (bhc_paineis).
-//     Revogar um painel não derruba os outros.
-//   - o painel antigo virou registro na migração 0017 com 331 e 367 e a MESMA
-//     chave: a parede já ligada não podia piscar.
+// O QUE MUDOU NESTA VERSÃO
+//   - cada projeto marcado no painel pode ter 1+ templates. Projeto com 2+
+//     gera UM SLIDE POR TEMPLATE, na ordem em que foram marcados. Os templates:
+//       resumo          o recorte de números/aging/carga/série/risco (o de antes)
+//       gantt           criada_em -> prazo, barra vermelha se vencida (18 itens)
+//       kanban_prazo    vencida / hoje / 7 dias / 30 dias / depois (8 por coluna)
+//       kanban_basico   status do Bitrix (8 por coluna)
+//       grafico         donut por status + barras por responsável
+//       lista_escada    as 20 mais antigas, com dias de atraso e responsável
+//     Id do slide = grupo + template ('331.gantt'). O painel antigo, sem campo
+//     de templates, lê como ['resumo'] e a parede ligada continua IDÊNTICA.
 //
-// POR QUE NÃO SQL CRU NESTA ROTA (medido hoje, custou dois builds): neste
-// runtime $app.db().newQuery(...).one()/.all() provoca panic do Go, que NÃO é
-// capturável por try/catch do JS — a rota devolve 500 sem mensagem e o painel
-// fica invisível. Escrita por SQL cru (INSERT ... ON CONFLICT) funciona e
-// continua sendo usada na ingestão; LEITURA agregada não. Aqui a leitura é por
-// $app.findRecordsByFilter + contagem em JS, e a escrita do cache por Record.
+// LGPD — A REGRA QUE DECIDE O DESENHO
+//   gantt, kanban e lista mostram TÍTULO de tarefa, e neste portal o título
+//   carrega nome de paciente (medido: "SOLICITAR REMOÇÃO DA PAC DAYANNA
+//   COSTA"). Portanto, por PADRÃO, o servidor devolve o título MASCARADO:
+//   "#<id> · <até 28 caracteres sem nome próprio>". O nome sai de dois jeitos:
+//     a) tudo a partir de marcador de paciente (PAC, PACIENTE, SR., SRA., CPF)
+//        é cortado fora — nada depois do marcador sai;
+//     b) das palavras restantes só ficam as de INICIAL MINÚSCULA, os códigos
+//        (D25.1, 1.2) e um vocabulário de processo verificado nesta base.
+//        Nome próprio em português começa com maiúscula: cai fora.
+//   Título inteiro SÓ se o painel tiver tela_privada = true, e a tela /paineis
+//   avisa em vermelho "só sala fechada". O campo nunca nasce ligado: painel
+//   existente, duplicado ou novo nasce com tela_privada = false.
+//   O template 'grafico' e o 'resumo' não levam título nenhum — só número.
 //
-// O QUE ESTA ROTA NUNCA DEVOLVE: título, descrição ou id de tarefa. Título de
-// tarefa no Bitrix do cliente carrega nome de paciente (LGPD). O recorte é
-// feito por contagem: nenhum dado individual sai daqui.
+// VOLUME
+//   AL tem 667 abertas e RJ 395 (medido hoje). Trazer 667 linhas para uma grade
+//   de 18 não é "mais completo", é payload morto: cada template tem teto
+//   (gantt 18, kanban 8 por coluna, lista 20) e o resto vira contador honesto
+//   ("+649 nesta coluna"), nunca silêncio.
 //
-// ASSINATURA: /backend/v1/bhc-tv?k=<token>[&slide=geral|<gid>]
-//   sem slide     -> manifesto: lista de slides do painel
-//   slide=geral   -> agregado só dos grupos marcados
-//   slide=<gid>   -> agregado daquele grupo, SE marcado no painel
-//   grupo 0 é o "Sem projeto" (tarefa do Bitrix sem GROUP_ID): grupo comum.
+// CACHE E CUSTO
+//   A agregação de TODOS os grupos do painel é lida uma vez e gravada em
+//   bhc_tv_cache (slide '__painel__') por 30 s. Um pedido de slide só recorta o
+//   que já está lá; dez televisores não viram dez varreduras da base.
+//
+// O QUE ESTA ROTA NUNCA DEVOLVE SEM tela_privada: título inteiro, descrição,
+// nome de paciente. Nem no gantt, nem no kanban, nem na lista.
+//
+// ASSINATURA: /backend/v1/bhc-tv?k=<token>[&slide=geral|<gid>|<gid>.<template>]
+//   sem slide        -> manifesto: os slides do painel, na ordem
+//   slide=geral      -> visão geral (soma dos grupos marcados)
+//   slide=<gid>      -> atalho antigo: resumo daquele projeto
+//   slide=331.gantt  -> um template daquele projeto
+//
+// ARMADILHAS DO RUNTIME (custaram build caro, não reintroduzir):
+//   1) LEITURA POR SQL CRU dá panic do Go que o try/catch do JS NÃO pega —
+//      rota 500 sem log ou lista zerada sem erro. Aqui é sempre
+//      $app.findRecordsByFilter paginado. Escrita por SQL cru funciona.
+//   2) findRecordsByFilter com 5 argumentos. O 6º (objeto de params) derruba o
+//      runtime.
+//   3) hooks rodam em outro pool de VM: nada declarado fora do callback existe.
 routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
-  // ---------- entrada ----------
+  // ================== constantes de produto ==================
+  var TETO_GANTT = 18 // itens por prazo no gantt
+  var TETO_COLUNA = 8 // itens por coluna de kanban
+  var TETO_LISTA = 20 // itens na lista de escada
+  var TETO_CARGA_GRAFICO = 8 // barras por responsável
+  var CACHE_MS = 30000
+  var MASCARA_MAX = 28
+
+  // ordem canônica dos templates (é a ordem oferecida na tela)
+  var TEMPLATES = {
+    resumo: { nome: 'Resumo do projeto', titulos: false },
+    gantt: { nome: 'Gantt por prazo', titulos: true },
+    kanban_prazo: { nome: 'Kanban por prazo', titulos: true },
+    kanban_basico: { nome: 'Kanban por status', titulos: true },
+    grafico: { nome: 'Status e carga', titulos: false },
+    lista_escada: { nome: 'Lista dos mais antigos', titulos: true },
+  }
+  var ORDEM_TEMPLATES = [
+    'resumo',
+    'gantt',
+    'kanban_prazo',
+    'kanban_basico',
+    'grafico',
+    'lista_escada',
+  ]
+
+  // Vocabulário de processo verificado nesta base: palavras que aparecem nos
+  // títulos e NÃO são nome de pessoa. Fora desta lista, palavra com inicial
+  // maiúscula é tratada como nome e cai fora da máscara. Manter curto: cada
+  // palavra aqui é uma promessa de que não é nome próprio.
+  var PALAVRAS_SEGURAS = {
+    acompanhar: 1,
+    enviar: 1,
+    verificar: 1,
+    revisar: 1,
+    conferir: 1,
+    atualizar: 1,
+    alimentar: 1,
+    marcar: 1,
+    levantar: 1,
+    levantamento: 1,
+    validar: 1,
+    validacao: 1,
+    relatorio: 1,
+    relatorios: 1,
+    agenda: 1,
+    diaria: 1,
+    rotina: 1,
+    calendario: 1,
+    fechamento: 1,
+    analise: 1,
+    envio: 1,
+    apresentacao: 1,
+    auditoria: 1,
+    auditorias: 1,
+    treinamento: 1,
+    treinamentos: 1,
+    planilha: 1,
+    controle: 1,
+    cadastro: 1,
+    documento: 1,
+    documentos: 1,
+    documentacao: 1,
+    qualidade: 1,
+    gestao: 1,
+    implantacao: 1,
+    fatura: 1,
+    faturamento: 1,
+    contrato: 1,
+    contratos: 1,
+    equipamento: 1,
+    equipamentos: 1,
+    solicitacao: 1,
+    solicitar: 1,
+    remocao: 1,
+    manutencao: 1,
+    reuniao: 1,
+    reunioes: 1,
+    visita: 1,
+    visitas: 1,
+    censo: 1,
+    producao: 1,
+    prorrogacao: 1,
+    prorrogacoes: 1,
+    prontuario: 1,
+    prontuarios: 1,
+    leito: 1,
+    estoque: 1,
+    compras: 1,
+    ponto: 1,
+    quadro: 1,
+    pessoal: 1,
+    vagas: 1,
+    indicadores: 1,
+    kits: 1,
+    rota: 1,
+    entrega: 1,
+    pendencia: 1,
+    pendencias: 1,
+    dispensacao: 1,
+    unidade: 1,
+    mensal: 1,
+    quinzenal: 1,
+    semanal: 1,
+    diario: 1,
+    obrigatorio: 1,
+    obrigatorios: 1,
+    assistencial: 1,
+    assistenciais: 1,
+    gerente: 1,
+    regional: 1,
+    nacional: 1,
+    cooperativas: 1,
+    elegibilidade: 1,
+    eficiencia: 1,
+    locacao: 1,
+    notas: 1,
+    nota: 1,
+    pedido: 1,
+    pedidos: 1,
+    orcamento: 1,
+    resultado: 1,
+    resultados: 1,
+    metas: 1,
+    meta: 1,
+    sistema: 1,
+    usuario: 1,
+    usuarios: 1,
+    acesso: 1,
+    acessos: 1,
+    senha: 1,
+    senhas: 1,
+    backup: 1,
+    rede: 1,
+    servidor: 1,
+    impressora: 1,
+    computador: 1,
+    note: 1,
+    telefonia: 1,
+    linha: 1,
+    linhas: 1,
+    chamado: 1,
+    chamados: 1,
+    abertura: 1,
+    encerramento: 1,
+    resposta: 1,
+    retorno: 1,
+    conferencia: 1,
+    correcao: 1,
+    ajuste: 1,
+    ajustes: 1,
+    medportal: 1,
+    iw: 1,
+    emad: 1,
+    geap: 1,
+    amil: 1,
+    ops: 1,
+    kpi: 1,
+    rh: 1,
+    bi: 1,
+    ti: 1,
+  }
+  // conectores que não podem abrir a máscara (ficaria "· com liberação")
+  var CONECTORES = {
+    a: 1,
+    o: 1,
+    as: 1,
+    os: 1,
+    de: 1,
+    da: 1,
+    do: 1,
+    das: 1,
+    dos: 1,
+    e: 1,
+    em: 1,
+    no: 1,
+    na: 1,
+    nos: 1,
+    nas: 1,
+    com: 1,
+    para: 1,
+    por: 1,
+    ao: 1,
+    aos: 1,
+    ou: 1,
+    que: 1,
+    se: 1,
+    sem: 1,
+    sob: 1,
+    entre: 1,
+    ate: 1,
+  }
+
+  // ================== entrada ==================
   function lerParam(nome) {
     var v = ''
     try {
@@ -62,7 +283,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     } catch (x3) {}
   }
 
-  // ---------- utilidades (inline: nada fora do callback existe em runtime) ----------
+  // ================== utilidades (inline: nada fora do callback existe) ==================
   function msDe(v) {
     if (v === null || v === undefined || v === '') return null
     var s = String(v)
@@ -77,11 +298,15 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   function diaLocal(ms) {
     return Math.floor((ms - 3 * 3600 * 1000) / 86400000)
   }
+  function rotuloDiaMs(ms) {
+    if (ms === null) return ''
+    var d = new Date(ms - 3 * 3600 * 1000)
+    return ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2)
+  }
   function rotuloDia(v) {
     var t = msDe(v)
     if (t === null) return ''
-    var d = new Date(t - 3 * 3600 * 1000)
-    return ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2)
+    return rotuloDiaMs(t)
   }
   function pc(a, b) {
     return b ? Math.round((a / b) * 1000) / 10 : null
@@ -108,8 +333,35 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
     return out
   }
+  // templates gravados como {"331":["gantt","lista_escada"], ...}
+  function lerTemplates(bruto, grupos) {
+    var mapa = {}
+    var obj = null
+    if (bruto) {
+      try {
+        obj = JSON.parse(String(bruto))
+      } catch (x) {
+        obj = null
+      }
+    }
+    for (var ig = 0; ig < grupos.length; ig++) {
+      var g = grupos[ig]
+      var lista = []
+      if (obj && obj[String(g)] && obj[String(g)].length) {
+        var bruta = obj[String(g)]
+        for (var i = 0; i < bruta.length; i++) {
+          var t = String(bruta[i] || '').trim()
+          if (TEMPLATES[t] && lista.indexOf(t) < 0) lista.push(t)
+        }
+      }
+      // painel antigo (sem campo) e projeto sem escolha: resumo, como era antes
+      if (!lista.length) lista = ['resumo']
+      mapa[String(g)] = lista
+    }
+    return mapa
+  }
   // leitura paginada por filtro: o único caminho de leitura que funciona aqui
-  function ler(colecao, filtro, campos, limite) {
+  function ler(colecao, filtro, campos) {
     var saida = []
     var pagina = 0
     for (;;) {
@@ -119,8 +371,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var o = {}
         for (var c = 0; c < campos.length; c++) {
           var f = campos[c]
-          if (f === 'aberta') o[f] = r.getBool(f)
-          else if (f === 'projeto_group_id' || f === 'responsavel_id' || f === 'aging_dias')
+          if (f === 'aberta' || f === 'removida' || f === 'aderente_prazo') o[f] = r.getBool(f)
+          else if (
+            f === 'projeto_group_id' ||
+            f === 'responsavel_id' ||
+            f === 'aging_dias' ||
+            f === 'status' ||
+            f === 'id_bitrix'
+          )
             o[f] = r.getInt(f)
           else o[f] = r.getString(f)
         }
@@ -133,16 +391,126 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     return saida
   }
 
+  // ================== MÁSCARA DE TÍTULO (LGPD) ==================
+  // Devolve o texto que pode ir para a parede. tela_privada=true devolve o
+  // título inteiro; em qualquer outro caso, NUNCA.
+  // sem normalize(): este runtime não garante String.prototype.normalize, e
+  // uma exceção aqui derrubaria a rota inteira. O mapa cobre o português.
+  function semAcento(s) {
+    var t = String(s || '').toLowerCase()
+    var mapa = {
+      á: 'a',
+      à: 'a',
+      â: 'a',
+      ã: 'a',
+      ä: 'a',
+      é: 'e',
+      è: 'e',
+      ê: 'e',
+      ë: 'e',
+      í: 'i',
+      ì: 'i',
+      î: 'i',
+      ï: 'i',
+      ó: 'o',
+      ò: 'o',
+      ô: 'o',
+      õ: 'o',
+      ö: 'o',
+      ú: 'u',
+      ù: 'u',
+      û: 'u',
+      ü: 'u',
+      ç: 'c',
+      ñ: 'n',
+    }
+    var out = ''
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i)
+      out += mapa[c] || c
+    }
+    return out
+  }
+  function mascararTitulo(idBitrix, titulo, privada) {
+    var cabeca = '#' + String(idBitrix || '')
+    var t = String(titulo || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    if (privada) return t
+    if (!t) return ''
+    // (a) marcador de paciente: nada depois dele sai
+    var corte = -1
+    var marcadores = [
+      /\bpac\b/i,
+      /\bpac\./i,
+      /\bpacs\b/i,
+      /\bpaciente/i,
+      /\bpacientes/i,
+      /\bsr\./i,
+      /\bsra\./i,
+      /\bcfp\b/i,
+      /\bcpf\b/i,
+      /\brg\b/i,
+    ]
+    for (var im = 0; im < marcadores.length; im++) {
+      var pos = t.search(marcadores[im])
+      if (pos >= 0 && (corte < 0 || pos < corte)) corte = pos
+    }
+    if (corte >= 0) t = t.slice(0, corte)
+    // (b) tokeniza e só deixa passar o que não pode ser nome próprio
+    var bruto = t.split(/[\s,;:]+/)
+    var saida = []
+    for (var i = 0; i < bruto.length; i++) {
+      var p = bruto[i]
+      if (!p) continue
+      var limpo = p.replace(/^[(\[{'"\-–—]+/, '').replace(/[)\]}'".,!?:;]+$/, '')
+      if (!limpo) continue
+      // código do tipo D25.1, D2.2, 1.2, D15 - é identificador de rotina, fica
+      if (/^[A-Za-z]?\d+([.\-/]\d+)*$/.test(limpo)) {
+        saida.push(limpo)
+        continue
+      }
+      // palavra com inicial minúscula: não é nome próprio em português
+      if (/^[a-zà-ÿ]/.test(limpo)) {
+        if (CONECTORES[semAcento(limpo).toLowerCase()] && saida.length === 0) continue
+        saida.push(limpo)
+        continue
+      }
+      // palavra com inicial maiúscula: só passa se está no vocabulário de
+      // processo; caso contrário é nome e cai fora
+      var chavePal = semAcento(limpo).toLowerCase()
+      if (PALAVRAS_SEGURAS[chavePal]) {
+        if (CONECTORES[chavePal] && saida.length === 0) continue
+        saida.push(limpo)
+      }
+    }
+    var texto = saida.join(' ').replace(/\s+/g, ' ').trim()
+    // tira conector sobrando no começo ("com liberação para…")
+    for (;;) {
+      var m = texto.match(/^([a-zà-ÿ]+)\s+/)
+      if (!m) break
+      if (!CONECTORES[semAcento(m[1]).toLowerCase()]) break
+      texto = texto.slice(m[0].length)
+    }
+    if (texto.length > MASCARA_MAX) {
+      texto = texto.slice(0, MASCARA_MAX)
+      var ultimo = texto.lastIndexOf(' ')
+      if (ultimo > 12) texto = texto.slice(0, ultimo)
+      texto = texto.replace(/[\s,;:.\-]+$/, '') + '…'
+    }
+    return texto
+  }
+  function rotuloCurto(idBitrix, titulo, privada) {
+    // "…" no começo seria lixo visual; a parede mostra só o #id nesse caso
+    return mascararTitulo(idBitrix, titulo, privada)
+  }
+
   var agora = Date.now()
   var hojeDia = diaLocal(agora)
 
-  // ---------- 1) qual painel ----------
+  // ================== 1) qual painel ==================
   var painel = null
   try {
-    // 5 argumentos, sem params: a assinatura com 6o argumento derrubava o
-    // runtime (500 sem log de hook, medido em 25/11/2026). O token e comparado
-    // em JS — a lista de paineis e pequena e assim nao entra string do
-    // chamador dentro do filtro.
     var achados = $app.findRecordsByFilter('bhc_paineis', '', '-created', 500, 0)
     for (var ia = 0; ia < achados.length; ia++) {
       if (String(achados[ia].getString('token') || '') === chave) {
@@ -177,17 +545,15 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
   var painelId = painel.id
   var painelNome = painel.getString('nome') || 'Painel'
-  // TÍTULO DO CABEÇALHO: é o painel, não o slide. Vazio = usa o nome, para
-  // painel antigo (antes do campo tv_titulo) nunca ficar sem título na parede.
   var painelTitulo = String(painel.getString('tv_titulo') || '').trim() || painelNome
   var grupos = listaGrupos(painel.getString('grupos'))
+  // PRIVACIDADE: só é verdadeira se gravada como true. Painel sem o campo,
+  // painel antigo e painel novo caem todos no mascaramento.
+  var telaPrivada = painel.getBool('tela_privada') === true
+  var mapaTemplates = lerTemplates(painel.getString('templates'), grupos)
 
-  // ---------- 2) blocos e ritmo (painel herda bhc_config se não tiver próprio) ----------
+  // ================== 2) blocos e ritmo ==================
   var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
-  // PADRÃO DE 60 s (tarefa de 25/11). O piso de 30 s vale para o que se SALVA
-  // em /paineis, não para o que já está gravado: um painel salvo com 20 s
-  // continua com 20 s na parede até alguém salvar o campo de propósito. O
-  // servidor não "conserta" em silêncio o ritmo de uma TV que está no ar.
   var segundos = 60
   try {
     var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0)
@@ -217,7 +583,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var sgP = painel.getInt('tv_segundos_slide')
   if (!isNaN(sgP) && sgP >= 5) segundos = Math.min(sgP, 600)
 
-  // ---------- 3) nomes dos projetos ----------
+  // ================== 3) nomes dos projetos ==================
   var nomesProj = {}
   try {
     var todosProj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0)
@@ -233,7 +599,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     return nomesProj[String(g)] || 'Projeto ' + g
   }
 
-  // ---------- 4) de quando é o dado ----------
+  // ================== 4) de quando é o dado ==================
   var coletadoMs = null
   try {
     var logs = $app.findRecordsByFilter('bhc_sync_log', '', '-terminado_em', 1, 0)
@@ -243,15 +609,26 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
   } catch (errL) {}
 
-  // ---------- 5) manifesto ----------
-  var slides = [{ chave: 'geral', tipo: 'geral', nome: 'Visão geral', gid: null }]
+  // ================== 5) manifesto ==================
+  // id do slide = grupo + template. Projeto com 2 templates = 2 slides, na
+  // ordem cadastrada (é o que faz a leitura ser coerente: gantt e depois a
+  // lista do MESMO projeto, um atrás do outro).
+  var slides = [
+    { chave: 'geral', tipo: 'geral', template: 'resumo', nome: 'Visão geral', gid: null },
+  ]
   for (var ig = 0; ig < grupos.length; ig++) {
-    slides.push({
-      chave: String(grupos[ig]),
-      tipo: 'projeto',
-      nome: nomeDo(grupos[ig]),
-      gid: grupos[ig],
-    })
+    var gsl = grupos[ig]
+    var ts = mapaTemplates[String(gsl)]
+    for (var it = 0; it < ts.length; it++) {
+      slides.push({
+        chave: String(gsl) + '.' + ts[it],
+        tipo: 'projeto',
+        template: ts[it],
+        template_nome: TEMPLATES[ts[it]].nome,
+        nome: nomeDo(gsl),
+        gid: gsl,
+      })
+    }
   }
   var meta = {
     ok: true,
@@ -263,6 +640,20 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     },
     segundos_slide: segundos,
     blocos: blocos,
+    // a tela precisa saber para avisar (e o manifesto é o único lugar que
+    // todos os slides leem antes de existir dado)
+    tela_privada: telaPrivada,
+    templates: mapaTemplates,
+    templates_validos: ORDEM_TEMPLATES,
+    template_nomes: {
+      resumo: TEMPLATES.resumo.nome,
+      gantt: TEMPLATES.gantt.nome,
+      kanban_prazo: TEMPLATES.kanban_prazo.nome,
+      kanban_basico: TEMPLATES.kanban_basico.nome,
+      grafico: TEMPLATES.grafico.nome,
+      lista_escada: TEMPLATES.lista_escada.nome,
+    },
+    limites: { gantt: TETO_GANTT, coluna: TETO_COLUNA, lista: TETO_LISTA },
     gerado_em: isoDe(agora),
     coletado_em: isoDe(coletadoMs),
   }
@@ -273,17 +664,32 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     return e.json(200, meta)
   }
 
-  // ---------- 6) recorte pedido ----------
-  var alvoGrupos = null
-  var nomeSlide = 'Visão geral'
+  // ================== 6) qual slide foi pedido ==================
+  var alvoSlide = null
+  for (var isl = 0; isl < slides.length; isl++) {
+    if (slides[isl].chave === pedido) alvoSlide = slides[isl]
+  }
   var pedidoGid = null
-  if (pedido === 'geral') {
-    alvoGrupos = grupos
-  } else {
-    if (!/^\d+$/.test(pedido)) {
+  var pedidoTemplate = 'resumo'
+  if (pedido !== 'geral') {
+    // atalho antigo: slide=331 é o resumo do projeto 331
+    if (/^\d+$/.test(pedido)) {
+      pedidoGid = parseInt(pedido, 10)
+      pedidoTemplate = 'resumo'
+    } else if (/^\d+\.[a-z_]+$/.test(pedido)) {
+      var partes = pedido.split('.')
+      pedidoGid = parseInt(partes[0], 10)
+      pedidoTemplate = partes[1]
+      if (!TEMPLATES[pedidoTemplate]) {
+        return e.json(400, {
+          ok: false,
+          motivo: 'slide',
+          mensagem: 'Template desconhecido: ' + pedidoTemplate + '.',
+        })
+      }
+    } else {
       return e.json(400, { ok: false, motivo: 'slide', mensagem: 'slide inválido.' })
     }
-    pedidoGid = parseInt(pedido, 10)
     if (grupos.indexOf(pedidoGid) < 0) {
       return e.json(404, {
         ok: false,
@@ -291,31 +697,46 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         mensagem: 'Este projeto não pertence a este painel.',
       })
     }
-    alvoGrupos = [pedidoGid]
-    nomeSlide = nomeDo(pedidoGid)
+    if (!alvoSlide) {
+      // o projeto está no painel, mas este template não foi marcado nele
+      return e.json(404, {
+        ok: false,
+        motivo: 'fora_do_painel',
+        mensagem:
+          'O template ' +
+          (TEMPLATES[pedidoTemplate] ? TEMPLATES[pedidoTemplate].nome : pedidoTemplate) +
+          ' não está marcado para este projeto no painel.',
+      })
+    }
   }
 
-  // ---------- 7) agregação do PAINEL, com cache de 30 s ----------
-  // O cache guarda a agregação de TODOS os grupos do painel, não de um slide:
-  // assim um painel de 57 projetos lê a base uma vez por ciclo, e não 58.
-  var CACHE_MS = 30000
+  // ================== 7) agregação com cache de 30 s ==================
+  // A assinatura inclui grupos, templates e a flag de privacidade: mudar
+  // qualquer um deles invalida o cache (senão a parede mostraria o recorte
+  // velho por até 30 s, e no caso da privacidade isso é vazamento, não atraso).
+  var assinatura =
+    grupos.join(',') +
+    '|' +
+    pedidoDeAssinatura(mapaTemplates, grupos) +
+    '|' +
+    (telaPrivada ? '1' : '0')
+  function pedidoDeAssinatura(mapa, gs) {
+    var out = []
+    for (var i = 0; i < gs.length; i++)
+      out.push(String(gs[i]) + ':' + mapa[String(gs[i])].join('+'))
+    return out.join(';')
+  }
   var cacheSlide = '__painel__'
   var conjunto = null
   try {
     var achCache = $app.findRecordsByFilter(
       'bhc_tv_cache',
-      'painel_id = "' +
-        String(painelId).replace(/"/g, '') +
-        '" && slide = "' +
-        String(cacheSlide).replace(/"/g, '') +
-        '"',
+      'painel_id = "' + String(painelId).replace(/"/g, '') + '" && slide = "' + cacheSlide + '"',
       '-gerado_em',
       1,
       0,
     )
     if (achCache.length) {
-      // só vale se a seleção de grupos não mudou desde que foi gerada
-      var assinatura = grupos.join(',')
       var corpoCache = achCache[0].getString('corpo')
       var geradoMs = msDe(achCache[0].getString('gerado_em'))
       if (corpoCache && geradoMs !== null && agora - geradoMs < CACHE_MS) {
@@ -328,22 +749,21 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
 
   if (!conjunto) {
-    // ---- leitura: só as ABERTAS (os KPIs do painel são todos sobre a fila) ----
+    // ---- leitura única: só as ABERTAS (a fila é o que a parede mostra) ----
     var abertasRs = []
     try {
-      abertasRs = ler(
-        'bhc_tarefas',
-        'aberta = true && removida != true',
-        [
-          'projeto_group_id',
-          'prazo',
-          'criada_em',
-          'aging_dias',
-          'responsavel_id',
-          'responsavel_nome',
-        ],
-        0,
-      )
+      abertasRs = ler('bhc_tarefas', 'aberta = true && removida != true', [
+        'id_bitrix',
+        'projeto_group_id',
+        'titulo',
+        'status',
+        'status_rotulo',
+        'prazo',
+        'criada_em',
+        'aging_dias',
+        'responsavel_id',
+        'responsavel_nome',
+      ])
     } catch (errAb) {
       $app.logger().error('bhc tv: leitura de abertas falhou', 'erro', String(errAb))
       return e.json(500, {
@@ -353,7 +773,25 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       })
     }
 
-    // acumuladores por grupo + total do painel
+    // fechadas nos últimos 7 dias: alimenta a coluna "Concluída" do kanban de
+    // status. É uma leitura barata (o portal fechou 127 em 7 dias, medido) e
+    // evita a coluna eternamente zerada — o rótulo diz que são 7 dias.
+    var fechadas7 = {}
+    try {
+      var corte7 = isoDe(agora - 7 * 86400000).replace(' ', 'T') + 'Z'
+      var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', [
+        'projeto_group_id',
+        'status',
+      ])
+      for (var if7 = 0; if7 < fechRs.length; if7++) {
+        var gf = String(n(fechRs[if7].projeto_group_id))
+        fechadas7[gf] = (fechadas7[gf] || 0) + 1
+      }
+    } catch (errF7) {
+      $app.logger().warn('bhc tv: fechadas 7d falharam', 'erro', String(errF7))
+    }
+
+    // ---- acumuladores do resumo (mesma conta de antes) ----
     function zerado() {
       return {
         abertas: 0,
@@ -368,30 +806,40 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       }
     }
     var porGrupo = {}
-    for (var iz = 0; iz < grupos.length; iz++) porGrupo[String(grupos[iz])] = zerado()
+    for (var iz = 0; iz < grupos.length; iz++) {
+      porGrupo[String(grupos[iz])] = { acc: zerado(), tarefas: [] }
+    }
     var geral = zerado()
     var totalBase = 0
 
-    for (var ia = 0; ia < abertasRs.length; ia++) {
-      var t = abertasRs[ia]
+    for (var ia2 = 0; ia2 < abertasRs.length; ia2++) {
+      var t = abertasRs[ia2]
       totalBase++
       var gidT = n(t.projeto_group_id)
-      var alvos = []
-      // A visao geral do painel e a soma dos grupos MARCADOS, nao o portal
-      // inteiro. Defeito medido em 25/11/2026: o painel tinha [331,367] e a
-      // visao geral mostrava 3.585 (todas as abertas do Bitrix) em vez de 176.
       if (!porGrupo[String(gidT)]) continue
-      alvos.push(porGrupo[String(gidT)])
-      alvos.push(geral)
       var pz = msDe(t.prazo)
-      // IDADE: dias locais desde criada_em (fonte única, com ou sem prazo)
       var cr = msDe(t.criada_em)
       var idade = null
       if (cr !== null) idade = hojeDia - diaLocal(cr)
       else if (n(t.aging_dias) > 0) idade = n(t.aging_dias)
 
-      for (var ia2 = 0; ia2 < alvos.length; ia2++) {
-        var A = alvos[ia2]
+      // tarefa normalizada: é dela que os templates desenham
+      var tarefa = {
+        idb: n(t.id_bitrix),
+        tit: String(t.titulo || ''),
+        pz: pz,
+        cr: cr,
+        rid: n(t.responsavel_id),
+        rnome: String(t.responsavel_nome || ''),
+        st: n(t.status),
+        sr: String(t.status_rotulo || ''),
+        idade: idade,
+      }
+      porGrupo[String(gidT)].tarefas.push(tarefa)
+
+      var alvos = [porGrupo[String(gidT)].acc, geral]
+      for (var ia3 = 0; ia3 < alvos.length; ia3++) {
+        var A = alvos[ia3]
         A.abertas++
         if (pz === null) A.sem_prazo++
         else if (pz < agora) A.vencidas++
@@ -400,23 +848,28 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         else if (idade > 90) A.a900++
         else if (idade > 30) A.a90++
         else A.a30++
-        var rid = String(n(t.responsavel_id))
+        var rid = String(tarefa.rid)
         if (!A.pessoas[rid]) A.pessoas[rid] = { nome: '', abertas: 0, vencidas: 0 }
         A.pessoas[rid].abertas++
         if (pz !== null && pz < agora) A.pessoas[rid].vencidas++
-        var nm = String(t.responsavel_nome || '')
-        if (nm && !A.pessoas[rid].nome) A.pessoas[rid].nome = nm
+        if (tarefa.rnome && !A.pessoas[rid].nome) A.pessoas[rid].nome = tarefa.rnome
       }
     }
 
-    // ---- aderência: contagem por grupo (barata, sem trazer as fechadas) ----
+    // ---- aderência (contagem, por leitura paginada: countRecords não é confiável aqui) ----
+    function contar(filtro) {
+      var total = 0
+      for (var pg = 0; pg < 12; pg++) {
+        var lote = $app.findRecordsByFilter('bhc_tarefas', filtro, 'id', 500, pg * 500)
+        total += lote.length
+        if (lote.length < 500) break
+      }
+      return total
+    }
     function aderenciaDe(gidFiltro) {
       var base = 0
       var ok = 0
       try {
-        // gidFiltro === null significa VISAO GERAL: a aderencia e a soma dos
-        // grupos marcados, nao do portal inteiro. Defeito medido 25/11/2026:
-        // a visao geral lia o portal e a aderencia vinha vazia (base 0).
         var filtroGrupos = ''
         if (gidFiltro === null) {
           if (!grupos.length) return { base: 0, ok: 0 }
@@ -429,19 +882,6 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         } else {
           filtroGrupos = ' && projeto_group_id = ' + gidFiltro
         }
-        // $app.countRecords NAO funciona neste runtime: devolve 0 ou lanca, e
-        // o catch escondia — a aderencia aparecia vazia na TV (medido 25/11).
-        // A leitura por findRecordsByFilter e a forma comprovada; conto os
-        // registros devolvidos, em paginas de 500.
-        function contar(filtro) {
-          var total = 0
-          for (var pg = 0; pg < 12; pg++) {
-            var lote = $app.findRecordsByFilter('bhc_tarefas', filtro, 'id', 500, pg * 500)
-            total += lote.length
-            if (lote.length < 500) break
-          }
-          return total
-        }
         base = contar('aberta = false && prazo != ""' + filtroGrupos)
         ok = contar('aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos)
       } catch (errAd) {
@@ -450,26 +890,18 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       return { base: base, ok: ok }
     }
 
-    // ---- fechadas em 30 dias, por contagem ----
-    var corte30 = isoDe(agora - 30 * 86400000).replace(' ', 'T') + 'Z'
-    function fechadas30(gidFiltro) {
-      try {
-        var f = 'aberta = false && fechada_em >= "' + corte30 + '"'
-        if (gidFiltro !== null) f += ' && projeto_group_id = ' + gidFiltro
-        return $app.countRecords('bhc_tarefas', f)
-      } catch (errF) {
-        return 0
-      }
-    }
-
     // ---- série do backlog por grupo ----
     var seriePorGrupo = {}
     try {
-      var filtroSnap = grupos.length ? 'projeto_group_id != 999999' : 'projeto_group_id != 999999'
-      var snaps = $app.findRecordsByFilter('bhc_snapshots', filtroSnap, '-data', 400, 0)
+      var snaps = $app.findRecordsByFilter(
+        'bhc_snapshots',
+        'projeto_group_id != 999999',
+        '-data',
+        400,
+        0,
+      )
       for (var is = 0; is < snaps.length; is++) {
         var gS = snaps[is].getInt('projeto_group_id')
-        // "Sem projeto" é gravado em -1 no snapshot (0 é o consolidado)
         var chaveS = gS === -1 ? '0' : String(gS)
         if (!seriePorGrupo[chaveS]) seriePorGrupo[chaveS] = []
         var arr = seriePorGrupo[chaveS]
@@ -483,7 +915,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       $app.logger().warn('bhc tv: série falhou', 'erro', String(errSn))
     }
 
-    // ---- monta o recorte de cada grupo e o geral ----
+    // ---- resumo de um acumulador (o slide que já existia) ----
     function recorteDe(A, gid) {
       var carga = []
       var chaves = Object.keys(A.pessoas)
@@ -502,7 +934,6 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var ad = aderenciaDe(gid)
       var serie = []
       if (gid === null) {
-        // visão geral: soma a série de cada grupo marcado, dia a dia
         var mapaDia = {}
         for (var ig2 = 0; ig2 < grupos.length; ig2++) {
           var arrG = seriePorGrupo[String(grupos[ig2])] || []
@@ -512,7 +943,6 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           }
         }
         var ordens = Object.keys(mapaDia)
-        // a ordem sai do rótulo dd/mm dentro do mesmo ano; 14 dias é curto
         ordens.sort(function (a, b) {
           var pa = a.split('/')
           var pb = b.split('/')
@@ -571,15 +1001,266 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         concentracao_pct: concentracao,
         serie: serie,
         risco: risco.slice(0, 4),
-        fechadas_30d: fechadas30(gid),
+        fechadas_30d: 0,
       }
     }
 
-    conjunto = { assinatura: grupos.join(','), gerado_em: isoDe(agora), grupos: {}, geral: null }
+    // ================== TEMPLATES (só os marcados no painel) ==================
+    // Cada construtor recebe as tarefas abertas do grupo e devolve o payload do
+    // slide. Teto por template; o que passa do teto vira contador.
+    function tituloDe(t, privada) {
+      return mascararTitulo(t.idb, t.tit, privada)
+    }
+    function atrasoDias(t, agoraMs) {
+      if (t.pz === null) return null
+      return Math.floor((agoraMs - t.pz) / 86400000)
+    }
+
+    function montarGantt(tarefas, privada) {
+      var comPrazo = []
+      var semPrazo = 0
+      for (var i = 0; i < tarefas.length; i++) {
+        if (tarefas[i].pz === null) semPrazo++
+        else comPrazo.push(tarefas[i])
+      }
+      comPrazo.sort(function (a, b) {
+        if (a.pz !== b.pz) return a.pz - b.pz
+        return a.idb - b.idb
+      })
+      var itens = []
+      var de = null
+      var ate = null
+      for (var j = 0; j < comPrazo.length && j < TETO_GANTT; j++) {
+        var t = comPrazo[j]
+        // sem data de criação a barra começa no prazo: barra de tamanho zero é
+        // honesta (o dado que falta é a criação), inventar data não é
+        var inicio = t.cr === null ? t.pz : t.cr
+        if (t.cr !== null && t.cr > t.pz) inicio = t.pz
+        if (de === null || inicio < de) de = inicio
+        if (ate === null || t.pz > ate) ate = t.pz
+        itens.push({
+          id: t.idb,
+          titulo: tituloDe(t, privada),
+          inicio_ms: inicio,
+          fim_ms: t.pz,
+          inicio: rotuloDiaMs(inicio),
+          fim: rotuloDiaMs(t.pz),
+          atraso_dias: atrasoDias(t, agora),
+          vencida: t.pz < agora,
+          resp: t.rnome,
+        })
+      }
+      return {
+        itens: itens,
+        com_prazo: comPrazo.length,
+        sem_prazo: semPrazo,
+        restantes: Math.max(0, comPrazo.length - itens.length),
+        janela_de: de,
+        janela_ate: ate,
+      }
+    }
+
+    function montarKanbanPrazo(tarefas, privada) {
+      var cols = [
+        { chave: 'vencida', rotulo: 'Vencida', total: 0, itens: [], restantes: 0 },
+        { chave: 'hoje', rotulo: 'Vence hoje', total: 0, itens: [], restantes: 0 },
+        { chave: '7d', rotulo: 'Até 7 dias', total: 0, itens: [], restantes: 0 },
+        { chave: '30d', rotulo: 'Até 30 dias', total: 0, itens: [], restantes: 0 },
+        { chave: 'depois', rotulo: 'Depois de 30 dias', total: 0, itens: [], restantes: 0 },
+      ]
+      var porChave = {
+        vencida: cols[0],
+        hoje: cols[1],
+        '7d': cols[2],
+        '30d': cols[3],
+        depois: cols[4],
+      }
+      var semPrazo = 0
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        if (t.pz === null) {
+          semPrazo++
+          continue
+        }
+        var ch = ''
+        if (t.pz < agora) ch = 'vencida'
+        else {
+          var d = diaLocal(t.pz) - hojeDia
+          if (d <= 0) ch = 'hoje'
+          else if (d <= 7) ch = '7d'
+          else if (d <= 30) ch = '30d'
+          else ch = 'depois'
+        }
+        var col = porChave[ch]
+        col.total++
+        if (col.itens.length < TETO_COLUNA) {
+          col.itens.push({
+            id: t.idb,
+            titulo: tituloDe(t, privada),
+            resp: t.rnome,
+            prazo: rotuloDiaMs(t.pz),
+            atraso_dias: atrasoDias(t, agora),
+          })
+        } else col.restantes++
+      }
+      // dentro da coluna: quem vence antes primeiro (vencida: a mais velha)
+      for (var c = 0; c < cols.length; c++) {
+        cols[c].itens.sort(function (a, b) {
+          if (a.atraso_dias === null && b.atraso_dias === null) return 0
+          if (a.atraso_dias === null) return 1
+          if (b.atraso_dias === null) return -1
+          return b.atraso_dias - a.atraso_dias
+        })
+      }
+      return { colunas: cols, sem_prazo: semPrazo, total: tarefas.length }
+    }
+
+    function montarKanbanBasico(tarefas, privada, gid) {
+      var defs = [
+        { chave: 'nova', rotulo: 'Nova', st: 1 },
+        { chave: 'pendente', rotulo: 'Pendente', st: 2 },
+        { chave: 'andamento', rotulo: 'Em andamento', st: 3 },
+        { chave: 'quase', rotulo: 'Quase concluída', st: 4 },
+      ]
+      var cols = []
+      for (var d = 0; d < defs.length; d++) {
+        cols.push({
+          chave: defs[d].chave,
+          rotulo: defs[d].rotulo,
+          status: defs[d].st,
+          total: 0,
+          itens: [],
+          restantes: 0,
+        })
+      }
+      var fora = 0
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var col = null
+        for (var c = 0; c < cols.length; c++) if (cols[c].status === t.st) col = cols[c]
+        if (!col) {
+          fora++
+          continue
+        }
+        col.total++
+        if (col.itens.length < TETO_COLUNA) {
+          col.itens.push({
+            id: t.idb,
+            titulo: tituloDe(t, privada),
+            resp: t.rnome,
+            prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
+            atraso_dias: atrasoDias(t, agora),
+            fila_dias: t.idade,
+          })
+        } else col.restantes++
+      }
+      // 5ª coluna: concluídas nos últimos 7 dias. A fila aberta nunca tem
+      // status 'Concluída', então uma coluna lida só das abertas ficaria
+      // eternamente em zero — e zero eterno não informa nada.
+      cols.push({
+        chave: 'concluida',
+        rotulo: 'Concluída',
+        status: 5,
+        total: fechadas7[String(gid)] || 0,
+        itens: [],
+        restantes: 0,
+        nota: 'fechadas nos últimos 7 dias',
+      })
+      return { colunas: cols, outros_status: fora, total: tarefas.length }
+    }
+
+    function montarGrafico(tarefas) {
+      // sem título aqui de propósito: são contagens, e contagem não identifica
+      // ninguém. É o único template que um painel sem tela_privada mostra sem
+      // máscara nenhuma.
+      var porStatus = {}
+      var porResp = {}
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var rot = t.sr || (t.st ? 'Status ' + t.st : 'Sem status')
+        if (!porStatus[rot]) porStatus[rot] = 0
+        porStatus[rot]++
+        var chaveR = String(t.rid)
+        if (!porResp[chaveR])
+          porResp[chaveR] = { nome: t.rnome || 'Sem responsável', total: 0, vencidas: 0 }
+        porResp[chaveR].total++
+        if (t.pz !== null && t.pz < agora) porResp[chaveR].vencidas++
+      }
+      var status = []
+      var chavesS = Object.keys(porStatus)
+      for (var s = 0; s < chavesS.length; s++)
+        status.push({ rotulo: chavesS[s], total: porStatus[chavesS[s]] })
+      status.sort(function (a, b) {
+        return b.total - a.total
+      })
+      var resp = []
+      var chavesR = Object.keys(porResp)
+      for (var r = 0; r < chavesR.length; r++) resp.push(porResp[chavesR[r]])
+      resp.sort(function (a, b) {
+        return b.total - a.total
+      })
+      return {
+        status: status,
+        responsaveis: resp.slice(0, TETO_CARGA_GRAFICO),
+        responsaveis_restantes: Math.max(0, resp.length - TETO_CARGA_GRAFICO),
+        total: tarefas.length,
+      }
+    }
+
+    function montarLista(tarefas, privada) {
+      var ordenadas = tarefas.slice(0)
+      ordenadas.sort(function (a, b) {
+        var ca = a.cr === null ? 9e15 : a.cr
+        var cb = b.cr === null ? 9e15 : b.cr
+        if (ca !== cb) return ca - cb
+        return a.idb - b.idb
+      })
+      var itens = []
+      for (var i = 0; i < ordenadas.length && i < TETO_LISTA; i++) {
+        var t = ordenadas[i]
+        itens.push({
+          id: t.idb,
+          titulo: tituloDe(t, privada),
+          resp: t.rnome || 'Sem responsável',
+          criada: t.cr === null ? '' : rotuloDiaMs(t.cr),
+          fila_dias: t.idade,
+          prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
+          atraso_dias: atrasoDias(t, agora),
+        })
+      }
+      return {
+        itens: itens,
+        total: tarefas.length,
+        restantes: Math.max(0, tarefas.length - itens.length),
+      }
+    }
+
+    // ---- monta o recorte de cada grupo e o geral ----
+    conjunto = {
+      assinatura: assinatura,
+      gerado_em: isoDe(agora),
+      grupos: {},
+      geral: null,
+      fechadas7: fechadas7,
+    }
     conjunto.geral = recorteDe(geral, null)
-    for (var ig3 = 0; ig3 < grupos.length; ig3++) {
-      var gx = grupos[ig3]
-      conjunto.grupos[String(gx)] = recorteDe(porGrupo[String(gx)], gx)
+    for (var ig4 = 0; ig4 < grupos.length; ig4++) {
+      var gx = grupos[ig4]
+      var bloco = porGrupo[String(gx)]
+      var rec = recorteDe(bloco.acc, gx)
+      var marcados = mapaTemplates[String(gx)]
+      for (var im2 = 0; im2 < marcados.length; im2++) {
+        var tpl = marcados[im2]
+        if (tpl === 'resumo') continue
+        if (tpl === 'gantt') rec.gantt = montarGantt(bloco.tarefas, telaPrivada)
+        else if (tpl === 'kanban_prazo')
+          rec.kanban_prazo = montarKanbanPrazo(bloco.tarefas, telaPrivada)
+        else if (tpl === 'kanban_basico')
+          rec.kanban_basico = montarKanbanBasico(bloco.tarefas, telaPrivada, gx)
+        else if (tpl === 'grafico') rec.grafico = montarGrafico(bloco.tarefas)
+        else if (tpl === 'lista_escada') rec.lista_escada = montarLista(bloco.tarefas, telaPrivada)
+      }
+      conjunto.grupos[String(gx)] = rec
     }
 
     // grava o cache (falhar aqui não invalida a resposta)
@@ -592,7 +1273,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           'painel_id = "' +
             String(painelId).replace(/"/g, '') +
             '" && slide = "' +
-            String(cacheSlide).replace(/"/g, '') +
+            cacheSlide +
             '"',
           '',
           1,
@@ -613,7 +1294,10 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
   }
 
-  var recorte = pedido === 'geral' ? conjunto.geral : conjunto.grupos[pedido]
+  // ================== 8) recorte do slide pedido ==================
+  var recorte = null
+  if (pedido === 'geral') recorte = conjunto.geral
+  else recorte = conjunto.grupos[String(pedidoGid)]
   if (!recorte) {
     // grupo marcado que não entrou na agregação: responde zero honesto
     recorte = {
@@ -640,23 +1324,48 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       fechadas_30d: 0,
     }
   }
+  // o template pedido pode não ter sido montado (cache de versão anterior):
+  // responde 500 honesto em vez de um slide vazio sem explicação
+  var payloadTemplate = null
+  if (pedidoTemplate !== 'resumo') {
+    payloadTemplate = recorte[pedidoTemplate] || null
+    if (!payloadTemplate) {
+      return e.json(503, {
+        ok: false,
+        motivo: 'cache',
+        mensagem: 'Este slide ainda não foi montado. A TV tenta de novo em instantes.',
+      })
+    }
+  }
 
   // "vazio" = não existe tarefa nenhuma na base. Recorte com 0 é outra coisa:
-  // a coleta rodou e aquele recorte está limpo.
+  // a coleta rodou e aquele recorte está limpo. Na dúvida (contagem falhou) a
+  // resposta é NÃO vazio: dizer "banco vazio" com dado dentro é pior que
+  // mostrar zero.
+  // $app.countRecords NÃO é confiável neste runtime (devolve 0 ou lança, e o
+  // catch esconde): a contagem é feita lendo 1 registro.
   var baseVazia = false
   try {
-    baseVazia = $app.countRecords('bhc_tarefas', 'removida != true') === 0
-  } catch (errV) {}
+    baseVazia = $app.findRecordsByFilter('bhc_tarefas', 'removida != true', 'id', 1, 0).length === 0
+  } catch (errV) {
+    baseVazia = false
+  }
 
   var projetos = []
   for (var ipr = 0; ipr < grupos.length; ipr++) {
-    projetos.push({ group_id: grupos[ipr], nome: nomeDo(grupos[ipr]) })
+    projetos.push({
+      group_id: grupos[ipr],
+      nome: nomeDo(grupos[ipr]),
+      templates: mapaTemplates[String(grupos[ipr])],
+    })
   }
 
   meta.slide = pedido
-  meta.slide_nome = nomeSlide
+  meta.slide_nome = alvoSlide ? alvoSlide.nome : nomeDo(pedidoGid)
   meta.slide_tipo = pedido === 'geral' ? 'geral' : 'projeto'
-  meta.slide_gid = pedidoGid
+  meta.slide_gid = pedido === 'geral' ? null : pedidoGid
+  meta.template = pedido === 'geral' ? 'resumo' : pedidoTemplate
+  meta.template_nome = TEMPLATES[meta.template] ? TEMPLATES[meta.template].nome : ''
   meta.grupos = grupos
   meta.projetos = projetos
   meta.numeros = recorte.numeros
@@ -670,5 +1379,16 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   meta.vazio = baseVazia
   meta.total_recorte = recorte.numeros.abertas
   meta.fechadas_30d = recorte.fechadas_30d
+  meta.fechadas_7d =
+    conjunto.fechadas7 && conjunto.fechadas7[String(pedidoGid)]
+      ? conjunto.fechadas7[String(pedidoGid)]
+      : 0
+  if (payloadTemplate) {
+    if (meta.template === 'gantt') meta.gantt = payloadTemplate
+    else if (meta.template === 'kanban_prazo') meta.kanban = payloadTemplate
+    else if (meta.template === 'kanban_basico') meta.kanban = payloadTemplate
+    else if (meta.template === 'grafico') meta.grafico = payloadTemplate
+    else if (meta.template === 'lista_escada') meta.lista = payloadTemplate
+  }
   return e.json(200, meta)
 })

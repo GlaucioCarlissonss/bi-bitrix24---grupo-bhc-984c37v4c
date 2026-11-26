@@ -6,6 +6,19 @@
  * marcados, ritmo próprio e chave própria, e revogar o link de um não toca nos
  * outros.
  *
+ * TEMPLATES DE VISUAL (26/11/2026): ao marcar um projeto, escolhe-se O QUE ele
+ * mostra na parede — resumo, gantt, kanban por prazo, kanban por status,
+ * gráfico ou lista dos mais antigos. Cada template marcado é um slide. Projeto
+ * com 2 templates gera 2 slides, na ordem em que foram marcados: é o que faz a
+ * leitura ser coerente (gantt e depois a lista do mesmo projeto, um atrás do
+ * outro).
+ *
+ * LGPD: gantt, kanban e lista mostram TÍTULO de tarefa, e no Bitrix deste
+ * cliente o título carrega nome de paciente. Por isso o servidor mascara por
+ * padrão (#id + trecho sem nome próprio). O título inteiro só com
+ * tela_privada, e a caixa avisa em vermelho "só sala fechada" — nunca nasce
+ * marcada.
+ *
  * SELEÇÃO POR CHECKBOX com busca e contador "X de N": com 57 projetos, um
  * <select multiple> é armadilha (ctrl+clique apaga a seleção anterior e no
  * celular não funciona).
@@ -20,6 +33,7 @@ import {
   Copy,
   Copy as CopyIcon,
   ExternalLink,
+  EyeOff,
   KeyRound,
   Plus,
   RefreshCw,
@@ -30,6 +44,7 @@ import pb from '@/lib/pocketbase/client'
 import { useSessao } from '@/lib/auth'
 import { Secao, Vazio } from '@/components/bi/pecas'
 
+type Templates = Record<string, string[]>
 type Painel = {
   id: string
   nome: string
@@ -37,6 +52,8 @@ type Painel = {
   titulo?: string
   slug: string
   grupos: number[]
+  templates?: Templates
+  tela_privada?: boolean
   token: string
   tv_segundos_slide: number
   tv_blocos: string
@@ -60,6 +77,8 @@ type Resposta = {
   limite_lista?: number
   max_projetos?: number
   ritmo?: { padrao: number; min: number; max: number }
+  templates_validos?: string[]
+  templates_nomes?: Record<string, string>
   padrao: { segundos_slide: number; blocos: Record<string, boolean> }
 }
 
@@ -84,6 +103,55 @@ const BLOCOS = [
   { chave: 'risco', nome: 'O que explica os números' },
 ]
 
+/* A ordem aqui é a ordem de oferta, e o padrão é o 'resumo': é ele que a TV
+   mostra hoje e o que o servidor devolve para painel sem templates. */
+const TEMPLATES = [
+  {
+    chave: 'resumo',
+    nome: 'Resumo do projeto',
+    mostraTitulo: false,
+    ajuda: 'Números, idade da fila, carga e tendência.',
+  },
+  {
+    chave: 'gantt',
+    nome: 'Gantt por prazo',
+    mostraTitulo: true,
+    ajuda: 'Criação → prazo, barra vermelha se venceu. 18 itens.',
+  },
+  {
+    chave: 'kanban_prazo',
+    nome: 'Kanban por prazo',
+    mostraTitulo: true,
+    ajuda: 'Vencida, hoje, 7, 30 e depois. 8 por coluna.',
+  },
+  {
+    chave: 'kanban_basico',
+    nome: 'Kanban por status',
+    mostraTitulo: true,
+    ajuda: 'Nova, Pendente, Em andamento, Quase, Concluída.',
+  },
+  {
+    chave: 'grafico',
+    nome: 'Status e carga',
+    mostraTitulo: false,
+    ajuda: 'Donut por status e barras por responsável.',
+  },
+  {
+    chave: 'lista_escada',
+    nome: 'Lista dos mais antigos',
+    mostraTitulo: true,
+    ajuda: '20 da mais antiga, com dias de atraso.',
+  },
+]
+const TEMPLATE_PADRAO = 'resumo'
+
+function nomeTemplate(chave: string, nomes?: Record<string, string>): string {
+  if (nomes && nomes[chave]) return nomes[chave]
+  return TEMPLATES.find((t) => t.chave === chave)?.nome || chave
+}
+function mostraTitulo(chave: string): boolean {
+  return TEMPLATES.find((t) => t.chave === chave)?.mostraTitulo === true
+}
 function urlDoToken(token: string): string {
   if (typeof window === 'undefined' || !token) return ''
   return `${window.location.origin}/tv?k=${encodeURIComponent(token)}`
@@ -150,7 +218,7 @@ export default function Paineis() {
     <div className="space-y-3">
       <Secao
         titulo="Painéis de TV"
-        explicacao="Cada painel tem o seu link e mostra só os projetos marcados nele. Uma TV na diretoria e outra na operação podem ver recortes diferentes, e trocar o link de uma não mexe na outra."
+        explicacao="Cada painel tem o seu link e mostra só os projetos marcados nele, com o visual escolhido para cada um. Uma TV na diretoria e outra na operação podem ver recortes diferentes, e trocar o link de uma não mexe na outra."
         acao={
           <div className="flex items-center gap-2">
             <button
@@ -193,11 +261,12 @@ export default function Paineis() {
                 key={p.id}
                 painel={p}
                 projetos={dados.projetos}
+                nomes={dados.templates_nomes}
                 onEditar={() => setEditando(p)}
                 onDuplicar={() =>
                   agir(
                     { action: 'duplicar', id: p.id, nome: `${p.nome} (cópia)` },
-                    'Painel duplicado. O link da cópia é novo, o do original não mudou.',
+                    'Painel duplicado. A cópia nasce com título mascarado e link novo; o original não mudou.',
                   )
                 }
                 onRevogar={() =>
@@ -235,10 +304,11 @@ export default function Paineis() {
       ) : null}
 
       <p className="text-[11px] leading-relaxed text-muted-foreground">
-        O link com a chave é só de leitura: quem tiver o endereço vê o número agregado do painel, e
-        nada mais — não abre o painel, não edita, não mostra título de tarefa. Trate o link como a
-        chave da sala: se ele circular, use <strong className="text-slate-700">Trocar link</strong>{' '}
-        e cole o endereço novo na televisão.
+        O link com a chave é só de leitura: quem tiver o endereço vê o agregado do painel e nada
+        mais — não abre a tela de gestão, não edita. O título de tarefa vai{' '}
+        <strong className="text-slate-700">mascarado</strong> em todo painel, porque no Bitrix ele
+        costuma carregar nome de paciente. Trate o link como a chave da sala: se ele circular, use{' '}
+        <strong className="text-slate-700">Trocar link</strong> e cole o endereço novo na televisão.
       </p>
     </div>
   )
@@ -247,6 +317,7 @@ export default function Paineis() {
 function CartaoPainel({
   painel,
   projetos,
+  nomes,
   onEditar,
   onDuplicar,
   onRevogar,
@@ -254,6 +325,7 @@ function CartaoPainel({
 }: {
   painel: Painel
   projetos: Projeto[]
+  nomes?: Record<string, string>
   onEditar: () => void
   onDuplicar: () => void
   onRevogar: () => void
@@ -262,13 +334,15 @@ function CartaoPainel({
   const [copiado, setCopiado] = useState(false)
   const [confirmando, setConfirmando] = useState<'apagar' | 'revogar' | null>(null)
   const endereco = urlDoToken(painel.token)
-  const nomes = painel.grupos
+  const nomesProj = painel.grupos
     .map((g) => projetos.find((p) => p.group_id === g)?.nome || `Projeto ${g}`)
     .slice(0, 4)
   const abertas = painel.grupos.reduce(
     (s, g) => s + (projetos.find((p) => p.group_id === g)?.abertas || 0),
     0,
   )
+  const totalSlides =
+    1 + painel.grupos.reduce((s, g) => s + (painel.templates?.[String(g)]?.length || 1), 0)
 
   async function copiar() {
     try {
@@ -292,7 +366,8 @@ function CartaoPainel({
               </span>
             ) : null}
             <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600">
-              {painel.grupos.length} de {MAX_PROJETOS} projetos · {abertas} em aberto
+              {painel.grupos.length} de {MAX_PROJETOS} projetos · {totalSlides} slide(s) · {abertas}{' '}
+              em aberto
             </span>
             <span
               className={
@@ -308,15 +383,41 @@ function CartaoPainel({
             >
               {painel.tv_segundos_slide}s por slide
             </span>
+            {painel.tela_privada ? (
+              <span className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-red-700">
+                <EyeOff className="h-3 w-3" /> título inteiro · só sala fechada
+              </span>
+            ) : (
+              <span
+                className="rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-800"
+                title="Título de tarefa mascarado: #id e trecho sem nome próprio"
+              >
+                título mascarado
+              </span>
+            )}
           </div>
           <p className="mt-1 truncate text-[11px] text-slate-700">
             <span className="font-medium text-slate-500">título na TV:</span>{' '}
             {painel.titulo || painel.nome}
           </p>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-            {nomes.join(' · ')}
+            {nomesProj.join(' · ')}
             {painel.grupos.length > 4 ? ` · +${painel.grupos.length - 4}` : ''}
           </p>
+          {/* o visual de cada projeto, à vista: é o que a parede vai mostrar */}
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
+            {painel.grupos.map((g) => (
+              <span key={g} className="text-[10px] text-slate-500">
+                <span className="font-medium text-slate-600">
+                  {(projetos.find((p) => p.group_id === g)?.nome || `Projeto ${g}`).slice(0, 30)}
+                </span>
+                {' → '}
+                {(painel.templates?.[String(g)] || [TEMPLATE_PADRAO])
+                  .map((t) => nomeTemplate(t, nomes))
+                  .join(' · ')}
+              </span>
+            ))}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <button
@@ -435,6 +536,18 @@ function EditorPainel({
     painel?.tv_segundos_slide || padrao?.segundos_slide || RITMO_PADRAO,
   )
   const [titulo, setTitulo] = useState(painel?.titulo || painel?.nome || '')
+  /* TEMPLATES: começa do que o painel tem; projeto marcado sem escolha ganha
+     'resumo' (o que ele mostra hoje). A ordem do array é a ordem dos slides. */
+  const [templates, setTemplates] = useState<Templates>(() => {
+    const inicial: Templates = {}
+    for (const g of painel?.grupos || []) {
+      const t = painel?.templates?.[String(g)]
+      inicial[String(g)] = t && t.length ? [...t] : [TEMPLATE_PADRAO]
+    }
+    return inicial
+  })
+  /* TELA PRIVADA: começa do gravado, e nunca "true por omissão". */
+  const [privada, setPrivada] = useState(painel?.tela_privada === true)
   const [blocos, setBlocos] = useState<Record<string, boolean>>(() => {
     const inicial: Record<string, boolean> = {
       numeros: true,
@@ -487,16 +600,49 @@ function EditorPainel({
     setGrupos((atual) => {
       if (atual.includes(gid)) return atual.filter((g) => g !== gid)
       if (atual.length >= MAX_PROJETOS) return atual
+      // projeto entra já com 'resumo': nunca fica marcado sem slide
+      setTemplates((t) => (t[String(gid)]?.length ? t : { ...t, [String(gid)]: [TEMPLATE_PADRAO] }))
       return [...atual, gid]
     })
   }
 
+  /* Alternar um template mantém a ORDEM de marcação (push no fim). Desmarcar o
+     último é bloqueado: projeto marcado sem template sumiria da parede, e
+     sumir em silêncio é o defeito que a seleção existe para evitar. */
+  function alternarTemplate(gid: number, chave: string) {
+    setTemplates((atual) => {
+      const lista = atual[String(gid)] || [TEMPLATE_PADRAO]
+      if (lista.includes(chave)) {
+        if (lista.length === 1) return atual
+        return { ...atual, [String(gid)]: lista.filter((t) => t !== chave) }
+      }
+      return { ...atual, [String(gid)]: [...lista, chave] }
+    })
+  }
+  function moverTemplate(gid: number, chave: string, dir: -1 | 1) {
+    setTemplates((atual) => {
+      const lista = [...(atual[String(gid)] || [])]
+      const i = lista.indexOf(chave)
+      const j = i + dir
+      if (i < 0 || j < 0 || j >= lista.length) return atual
+      lista[i] = lista[j]
+      lista[j] = chave
+      return { ...atual, [String(gid)]: lista }
+    })
+  }
+
   const algumBloco = BLOCOS.some((b) => blocos[b.chave])
+  const totalSlides = 1 + grupos.reduce((s, g) => s + (templates[String(g)]?.length || 1), 0)
+  /* Algum projeto marcado mostra título? Se sim, e a tela é pública, o admin
+     precisa saber que o texto vai mascarado — antes de salvar, não depois. */
+  const temTitulo = grupos.some((g) => (templates[String(g)] || []).some((t) => mostraTitulo(t)))
 
   async function salvar() {
     setSalvando(true)
     setErro(null)
     try {
+      const enviar: Templates = {}
+      for (const g of grupos) enviar[String(g)] = templates[String(g)] || [TEMPLATE_PADRAO]
       const r = await pb.send('/backend/v1/bhc-paineis', {
         method: 'POST',
         body: {
@@ -505,6 +651,9 @@ function EditorPainel({
           nome: nome.trim(),
           titulo: titulo.trim(),
           grupos,
+          templates: enviar,
+          // sempre EXPLÍCITO: a rota não decide privacidade por omissão
+          tela_privada: privada,
           segundos_slide: segundos,
           blocos,
         },
@@ -530,7 +679,7 @@ function EditorPainel({
   return (
     <Secao
       titulo={painel ? `Editar "${painel.nome}"` : 'Novo painel de TV'}
-      explicacao="Marque os projetos que esta TV deve mostrar. O primeiro slide é sempre a soma deles; depois vem um slide por projeto marcado."
+      explicacao="Marque os projetos que esta TV deve mostrar. O primeiro slide é sempre a soma deles; depois vem um slide por projeto marcado — e um slide por visual escolhido em cada projeto."
       acao={
         <button
           type="button"
@@ -568,7 +717,7 @@ function EditorPainel({
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
             />
             <p className="mt-1 text-[10px] text-muted-foreground">
-              Até {TITULO_MAX} caracteres. Fica fixo no topo da TV e é igual em todos os slides —
+              Até {TITULO_MAX} caracteres. Fica fixo no topo da TV e é igual em todos os slides —{' '}
               vazio usa o nome acima. Títulos longos diminuem a fonte em vez de serem cortados.
             </p>
           </div>
@@ -612,6 +761,9 @@ function EditorPainel({
               </span>
               <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                 máximo {MAX_PROJETOS}
+              </span>
+              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600">
+                {totalSlides} slide(s)
               </span>
             </div>
           </div>
@@ -657,55 +809,176 @@ function EditorPainel({
                 const travado = !marcado && cheio
                 const foraDoTopo = p.no_topo === false
                 return (
-                  <label
-                    key={p.group_id}
-                    htmlFor={`proj-${p.group_id}`}
-                    className={
-                      travado
-                        ? 'flex cursor-not-allowed items-center gap-2 bg-slate-50/60 px-3 py-1.5 opacity-60'
-                        : 'flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50'
-                    }
-                  >
-                    <input
-                      id={`proj-${p.group_id}`}
-                      type="checkbox"
-                      checked={marcado}
-                      disabled={travado}
-                      onChange={() => alternar(p.group_id)}
-                      className="h-4 w-4 shrink-0"
-                    />
-                    <span
+                  <div key={p.group_id} className={travado ? 'bg-slate-50/60' : ''}>
+                    <label
+                      htmlFor={`proj-${p.group_id}`}
                       className={
-                        foraDoTopo
-                          ? 'min-w-0 flex-1 truncate text-xs italic text-slate-500'
-                          : 'min-w-0 flex-1 truncate text-xs'
+                        travado
+                          ? 'flex cursor-not-allowed items-center gap-2 px-3 py-1.5 opacity-60'
+                          : 'flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50'
                       }
-                      title={p.nome}
                     >
-                      {p.nome}
-                    </span>
-                    {foraDoTopo ? (
-                      <span className="shrink-0 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[9px] font-medium text-amber-800">
-                        fora dos 10 maiores
+                      <input
+                        id={`proj-${p.group_id}`}
+                        type="checkbox"
+                        checked={marcado}
+                        disabled={travado}
+                        onChange={() => alternar(p.group_id)}
+                        className="h-4 w-4 shrink-0"
+                      />
+                      <span
+                        className={
+                          foraDoTopo
+                            ? 'min-w-0 flex-1 truncate text-xs italic text-slate-500'
+                            : 'min-w-0 flex-1 truncate text-xs'
+                        }
+                        title={p.nome}
+                      >
+                        {p.nome}
                       </span>
-                    ) : null}
-                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                      {p.group_id} · {p.abertas} abertas
-                    </span>
-                    {travado ? (
-                      <span className="shrink-0 rounded border border-slate-300 bg-white px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-600">
-                        no máximo {MAX_PROJETOS} projetos
+                      {foraDoTopo ? (
+                        <span className="shrink-0 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[9px] font-medium text-amber-800">
+                          fora dos 10 maiores
+                        </span>
+                      ) : null}
+                      <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                        {p.group_id} · {p.abertas} abertas
                       </span>
+                      {travado ? (
+                        <span className="shrink-0 rounded border border-slate-300 bg-white px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-600">
+                          no máximo {MAX_PROJETOS} projetos
+                        </span>
+                      ) : null}
+                    </label>
+
+                    {/* VISUAL DO PROJETO — aparece só quando marcado, porque é o
+                        que vai para a parede. A ordem dos marcados é a ordem dos
+                        slides (setas para reordenar). */}
+                    {marcado ? (
+                      <div className="px-3 pb-2 pl-8">
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {TEMPLATES.map((t) => {
+                            const lista = templates[String(p.group_id)] || []
+                            const ativo = lista.includes(t.chave)
+                            const pos = lista.indexOf(t.chave)
+                            return (
+                              <span key={t.chave} className="inline-flex items-center gap-1">
+                                <label
+                                  className="inline-flex cursor-pointer items-center gap-1"
+                                  title={t.ajuda}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={ativo}
+                                    onChange={() => alternarTemplate(p.group_id, t.chave)}
+                                    className="h-3.5 w-3.5"
+                                  />
+                                  <span
+                                    className={
+                                      ativo
+                                        ? 'text-[11px] font-medium text-slate-800'
+                                        : 'text-[11px] text-slate-500'
+                                    }
+                                  >
+                                    {t.nome}
+                                  </span>
+                                  {t.mostraTitulo ? (
+                                    <span
+                                      className="rounded bg-slate-100 px-1 text-[9px] font-medium uppercase tracking-wide text-slate-500"
+                                      title="Este visual mostra o título da tarefa (mascarado, salvo tela privada)"
+                                    >
+                                      título
+                                    </span>
+                                  ) : null}
+                                </label>
+                                {ativo && lista.length > 1 ? (
+                                  <span className="inline-flex items-center gap-0.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => moverTemplate(p.group_id, t.chave, -1)}
+                                      disabled={pos <= 0}
+                                      aria-label={`Subir ${t.nome}`}
+                                      className="rounded border px-1 text-[9px] leading-4 disabled:opacity-30"
+                                    >
+                                      ↑
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => moverTemplate(p.group_id, t.chave, 1)}
+                                      disabled={pos < 0 || pos >= lista.length - 1}
+                                      aria-label={`Descer ${t.nome}`}
+                                      className="rounded border px-1 text-[9px] leading-4 disabled:opacity-30"
+                                    >
+                                      ↓
+                                    </button>
+                                  </span>
+                                ) : null}
+                              </span>
+                            )
+                          })}
+                        </div>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">
+                          {(templates[String(p.group_id)] || []).length > 1
+                            ? 'slides deste projeto, nesta ordem: '
+                            : 'slide deste projeto: '}
+                          {(templates[String(p.group_id)] || [])
+                            .map((t) => nomeTemplate(t))
+                            .join(' → ')}
+                        </p>
+                      </div>
                     ) : null}
-                  </label>
+                  </div>
                 )
               })
             )}
           </div>
         </div>
 
+        {/* LGPD — a decisão de privacidade fica à vista, com o custo dela */}
+        <div
+          className={
+            privada
+              ? 'rounded-lg border border-red-300 bg-red-50 p-2.5'
+              : 'rounded-lg border border-emerald-200 bg-emerald-50/60 p-2.5'
+          }
+        >
+          <label className="flex cursor-pointer items-start gap-2">
+            <input
+              type="checkbox"
+              checked={privada}
+              onChange={(e) => setPrivada(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0"
+            />
+            <span className="text-[11px] leading-relaxed">
+              <span className={privada ? 'font-bold text-red-800' : 'font-semibold text-slate-800'}>
+                Mostrar o título inteiro das tarefas ({privada ? 'LIGADO' : 'desligado'})
+              </span>
+              <span className="mt-0.5 block text-slate-600">
+                Gantt, kanban e lista mostram título de tarefa, e neste portal o título costuma
+                carregar <strong>nome de paciente</strong>. Desligado, a TV mostra{' '}
+                <span className="rounded bg-white px-1 font-mono text-[10px] text-slate-700">
+                  #84641 · verificar cumprimento da rota
+                </span>{' '}
+                — o suficiente para acompanhar e sem identificar ninguém.
+              </span>
+              {privada ? (
+                <span className="mt-1 flex items-start gap-1 font-bold uppercase tracking-wide text-red-700">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  só sala fechada: este painel passa a mostrar nome de paciente na parede
+                </span>
+              ) : null}
+            </span>
+          </label>
+          {temTitulo && !privada ? (
+            <p className="mt-1.5 text-[10px] text-slate-600">
+              Há visual com título marcado — na TV ele aparece mascarado (id + trecho, sem nome
+              próprio).
+            </p>
+          ) : null}
+        </div>
+
         <div>
-          <p className="text-[11px] font-medium text-slate-600">Blocos na tela</p>
+          <p className="text-[11px] font-medium text-slate-600">Blocos no slide de resumo</p>
           <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
             {BLOCOS.map((b) => (
               <label key={b.chave} className="inline-flex cursor-pointer items-center gap-1.5">
@@ -721,9 +994,13 @@ function EditorPainel({
           </div>
           {!algumBloco ? (
             <p className="mt-1 text-[11px] text-red-700">
-              A TV precisa de pelo menos um bloco ligado — tela preta não é configuração.
+              O resumo precisa de pelo menos um bloco ligado — tela preta não é configuração.
             </p>
           ) : null}
+          <p className="mt-1 text-[10px] text-muted-foreground">
+            Vale só para o slide de resumo (o primeiro de cada projeto e a visão geral). Os demais
+            visuais têm conteúdo próprio.
+          </p>
         </div>
 
         {erro ? (

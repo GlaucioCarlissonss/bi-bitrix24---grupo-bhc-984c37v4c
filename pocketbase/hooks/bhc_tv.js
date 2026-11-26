@@ -1009,6 +1009,16 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var um = new Date(d.getFullYear(), 0, 1)
         return d.getFullYear() + '-' + Math.floor(Math.floor((d - um) / 86400000) / 7)
       }
+      /* ROTULOS POR DATA (26/11/2026): a chave segue ordenavel, mas o que vai
+         para a parede e o dia que abre a semana ("18/11"), nao "2026-47".
+         `rotulos` FALTAVA e derrubava a rota inteira com ReferenceError —
+         a TV ficou 400 em TODOS os slides. Declarado aqui, junto do uso. */
+      var rotulos = {}
+      function rotuloSemana(ms) {
+        var d = new Date(ms)
+        var ini = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay())
+        return ('0' + ini.getDate()).slice(-2) + '/' + ('0' + (ini.getMonth() + 1)).slice(-2)
+      }
       var criadas = {}
       for (var i = 0; i < tarefas.length; i++) {
         if (tarefas[i].cr !== null) {

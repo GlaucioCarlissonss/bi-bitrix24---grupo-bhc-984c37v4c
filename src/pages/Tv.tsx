@@ -1764,6 +1764,11 @@ function TituloTarefa({ it, tamanho }: { it: { id: number; titulo: string }; tam
 }
 
 function ItemDoKanban({ it, tamanho }: { it: ItemTarefa; tamanho: string }) {
+  /* ID em fonte mono apagada + descrição mascarada ao lado (até 28 chars).
+     Conferido em 26/11/2026: o servidor manda `titulo`, o componente desenha,
+     e quando o mascaramento não sobra nada aparece "sem descrição" em itálico
+     em vez de linha em branco. Se a descrição sumir na parede de novo, o
+     defeito está no mascaramento (mascararTitulo), não aqui. */
   const rodape = [
     it.resp,
     it.fechado ? `fechada ${it.fechado}` : it.prazo ? `prazo ${it.prazo}` : '',

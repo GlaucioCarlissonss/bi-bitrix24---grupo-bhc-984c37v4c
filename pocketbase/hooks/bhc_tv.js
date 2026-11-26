@@ -1,47 +1,35 @@
-// MODO TV — gestao a vista, rota sem login com chave so-leitura.
+// MODO TV — gestão à vista, sem login, com chave POR PAINEL.
 //
-// POR QUE ESTA ROTA EXISTE: a TV da diretoria fica ligada numa parede, sem
-// ninguem para digitar senha a cada queda de rede ou F5. Ela recebe uma chave
-// so-leitura no proprio endereco (/tv?k=...) e esta rota devolve APENAS AGREGADO.
+// O QUE MUDOU EM 25/11/2026 (tarefa da DONA, Skip 82588):
+//   - a base vai passar de 176 para ~3.585 abertas em 57 grupos. A versão
+//     anterior carregava TODAS as tarefas na memória do hook a cada pedido.
+//     Agora a conta é em SQL (SUM/CASE numa passada, com índice por grupo+aberta)
+//     e o agregado fica 30 s em bhc_tv_cache — dez TVs no mesmo painel custam
+//     UMA agregação, não dez.
+//   - cada painel tem o SEU token e a SUA lista de grupos (bhc_paineis).
+//     Revogar um painel não derruba os outros, ao contrário da chave única
+//     BHC_TV_TOKEN de antes.
+//   - o painel antigo virou registro na migração 0017 com 331 e 367 e a MESMA
+//     chave: a parede que já está ligada não podia piscar.
 //
-// O QUE ESTA ROTA NUNCA DEVOLVE: titulo de tarefa, descricao, id de tarefa.
-// Titulo de tarefa no Bitrix do cliente carrega nome de paciente — dado pessoal
-// de saude (LGPD). Se um dia alguem precisar do titulo na TV, isso vira uma
-// decisao explicita de negocio, nao um efeito colateral de codigo. O carrossel
-// de projetos segue a mesma regra: nome de projeto e nome de responsavel
-// podem, titulo de tarefa nao.
+// O QUE ESTA ROTA NUNCA DEVOLVE: título, descrição ou id de tarefa. Título de
+// tarefa no Bitrix do cliente carrega nome de paciente (dado pessoal de saúde,
+// LGPD). A agregação é GROUP BY: o dado individual nem chega a ser montado.
 //
-// CARROSSEL (25/11/2026): a mesma rota responde por projeto com ?grupo=<gid>,
-// devolvendo EXATAMENTE a mesma estrutura do consolidado. A TV pede o global e
-// um pedido por projeto, em paralelo, a cada ciclo. Agregar no servidor (e nao
-// na tela) e o que garante que o slide do projeto bata com /projetos/331: as
-// duas pontas usam a mesma definicao de vencido, sem prazo e acima de 90 dias.
-// Nao existe consulta por tarefa para a TV: e sempre o agregado do grupo.
+// ASSINATURA: /backend/v1/bhc-tv?k=<token do painel>[&slide=geral|<gid>]
+//   sem slide     -> manifesto: lista de slides do painel (o que a TV monta)
+//   slide=geral   -> agregado só dos grupos marcados no painel
+//   slide=<gid>   -> agregado daquele grupo, SE estiver marcado no painel
+//   grupo 0 é o "Sem projeto" (tarefa do Bitrix sem GROUP_ID): grupo comum,
+//   escolhido por checkbox como qualquer outro.
 //
-// TAMBEM ESTA AQUI A GRAVACAO DA CONFIGURACAO DA TV: bhc_config tem updateRule
-// null, que na pratica significa "so superusuario" — nem a conta admin do
-// painel consegue gravar pela API REST (testado: 403). Sem esta rota nao haveria
-// como a tela /tv/config salvar nada.
-//
-// ARMADILHAS JA PAGAS QUE ESTAO RESPEITADAS AQUI:
-//   - no JSVM nada existe fora do callback do routerAdd (tudo inline);
-//   - countRecords NAO aceita o 3o argumento (usa findRecordsByFilter().length);
-//   - a query e lida por e.queryParam e, se essa forma nao existir nesta versao,
-//     cai para parse manual do endereco;
-//   - paginacao explicita: um limite fixo mentiria quando a fila crescer.
-//
-// "MAIS DE 90 DIAS" = IDADE DA TAREFA, NAO PRAZO VENCIDO (corrigido 2026-11-25).
-// Antes este numero vinha da faixa gravada pela ingestao, e a ingestao joga
-// toda tarefa SEM PRAZO em 'sem_prazo' antes de olhar a idade — uma tarefa
-// criada ha 200 dias e sem prazo sumia do "mais de 90 dias". Agora a idade sai
-// de criada_em e as faixas de idade somam exatamente o total em aberto.
-// Consequencia aceita de proposito: 'sem prazo' deixa de ser uma faixa de
-// idade (nao e idade, e ausencia de prazo) e passa a ser contada a parte, no
-// KPI e no risco.
-
+// ARMADILHAS DO JSVM RESPEITADAS: nada fora do callback existe em runtime;
+// e.queryParam pode não existir nesta versão (fallback no parse do endereço);
+// SQL cru só por $app.db().newQuery(...).bind(...).all()/one(). E SQL cru NÃO
+// emite evento de realtime — por isso a TV escuta bhc_sync_log, que é gravado
+// por $app.save.
 routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
-  var esperado = ($secrets.get('BHC_TV_TOKEN') || '').trim()
-
+  // ---------- entrada ----------
   function lerParam(nome) {
     var v = ''
     try {
@@ -68,49 +56,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     return String(v || '').trim()
   }
 
-  function chaveRecebida() {
-    var k = lerParam('k')
-    if (!k) {
-      try {
-        k = e.request.header.get('X-Tv-Token') || ''
-      } catch (x3) {}
-    }
-    return String(k || '').trim()
+  var chave = lerParam('k')
+  if (!chave) {
+    try {
+      chave = String(e.request.header.get('X-Tv-Token') || '').trim()
+    } catch (x3) {}
   }
 
-  if (!esperado) {
-    return e.json(503, {
-      ok: false,
-      motivo: 'sem_chave',
-      mensagem: 'O modo TV ainda nao tem chave configurada no servidor.',
-    })
-  }
-  if (chaveRecebida() !== esperado) {
-    return e.json(401, {
-      ok: false,
-      motivo: 'chave',
-      mensagem: 'O endereco desta TV nao tem chave valida.',
-    })
-  }
-
-  // ---------- filtro de grupo (carrossel) ----------
-  // Ausente = consolidado. Presente e nao numerico = 400 explicito: devolver o
-  // consolidado para um pedido de grupo daria ao slide do projeto os numeros
-  // do todo, e o erro passaria despercebido numa parede.
-  var grupoBruto = lerParam('grupo')
-  var gidFiltro = null
-  if (grupoBruto !== '') {
-    if (!/^\d+$/.test(grupoBruto)) {
-      return e.json(400, {
-        ok: false,
-        motivo: 'grupo',
-        mensagem: 'grupo precisa ser o numero do grupo no Bitrix.',
-      })
-    }
-    gidFiltro = parseInt(grupoBruto, 10)
-  }
-
-  // ---------- utilidades ----------
+  // ---------- utilidades (inline) ----------
   function msDe(v) {
     if (v === null || v === undefined || v === '') return null
     var s = String(v)
@@ -122,7 +75,6 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     if (t === null || t === undefined) return null
     return new Date(t).toISOString().replace('T', ' ')
   }
-  // dia local (fuso de Sao Paulo) sem depender do fuso do servidor
   function diaLocal(ms) {
     return Math.floor((ms - 3 * 3600 * 1000) / 86400000)
   }
@@ -130,139 +82,368 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var t = msDe(v)
     if (t === null) return ''
     var d = new Date(t - 3 * 3600 * 1000)
-    var dia = d.getUTCDate()
-    var mes = d.getUTCMonth() + 1
-    return ('0' + dia).slice(-2) + '/' + ('0' + mes).slice(-2)
+    return ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2)
   }
   function pc(a, b) {
     return b ? Math.round((a / b) * 1000) / 10 : null
+  }
+  function n(v) {
+    var x = parseInt(String(v === null || v === undefined ? 0 : v), 10)
+    return isNaN(x) ? 0 : x
+  }
+  function listaGrupos(bruto) {
+    var out = []
+    if (bruto === null || bruto === undefined || bruto === '') return out
+    var arr = null
+    try {
+      arr = JSON.parse(String(bruto))
+    } catch (x) {
+      arr = null
+    }
+    if (!arr || !arr.length) arr = String(bruto).split(',')
+    for (var i = 0; i < arr.length; i++) {
+      var s = String(arr[i]).replace(/[^0-9]/g, '')
+      if (s === '') continue
+      var v = parseInt(s, 10)
+      if (!isNaN(v) && v >= 0 && out.indexOf(v) < 0) out.push(v)
+    }
+    return out
   }
 
   var agora = Date.now()
   var hojeDia = diaLocal(agora)
 
-  // ---------- leitura paginada ----------
-  var todas = []
+  // ---------- 1) qual painel ----------
+  var painel = null
   try {
-    var pagina = 0
-    while (pagina < 20) {
-      var lote = $app.findRecordsByFilter(
-        'bhc_tarefas',
-        'removida != true',
-        '',
-        1000,
-        pagina * 1000,
-        {},
-      )
-      for (var i = 0; i < lote.length; i++) todas.push(lote[i])
-      if (lote.length < 1000) break
-      pagina++
-    }
-  } catch (errLeitura) {
-    $app.logger().error('bhc tv leitura falhou', 'erro', String(errLeitura))
+    var achados = $app.findRecordsByFilter('bhc_paineis', 'token = {:t}', '', 1, 0, { t: chave })
+    if (achados.length) painel = achados[0]
+  } catch (errP) {
+    $app.logger().error('bhc tv: leitura de painel falhou', 'erro', String(errP))
     return e.json(500, {
       ok: false,
-      motivo: 'leitura',
-      mensagem: 'Nao consegui ler os numeros agora.',
+      motivo: 'painel',
+      mensagem: 'Não consegui ler o painel agora.',
+    })
+  }
+  if (!painel) {
+    var temAlgum = false
+    try {
+      temAlgum = $app.findRecordsByFilter('bhc_paineis', '', '', 1, 0).length > 0
+    } catch (errT) {}
+    if (!temAlgum) {
+      return e.json(503, {
+        ok: false,
+        motivo: 'sem_chave',
+        mensagem: 'O modo TV ainda não tem painel configurado no servidor.',
+      })
+    }
+    return e.json(401, {
+      ok: false,
+      motivo: 'chave',
+      mensagem: 'O endereço desta TV não pertence a nenhum painel.',
+    })
+  }
+  if (painel.getBool('ativo') === false) {
+    return e.json(401, {
+      ok: false,
+      motivo: 'inativo',
+      mensagem: 'Este painel foi desativado.',
     })
   }
 
-  // ---------- agregacao (por recorte) ----------
-  // A MESMA funcao serve ao consolidado e ao projeto. Duas contas parecidas em
-  // dois lugares viram duas verdades no primeiro ajuste — e a TV mostraria um
-  // numero que a tela /projetos nao confirma.
-  function agregar(gid) {
-    var abertas = 0
-    var vencidas = 0
-    var semPrazo = 0
-    var emDia = 0
-    var a30 = 0
-    var a90 = 0
-    var a900 = 0
-    var semIdade = 0
-    var porPessoa = {}
-    var fechComPrazo = 0
-    var fechAderente = 0
-    var totalRecorte = 0
+  var painelId = painel.id
+  var painelNome = painel.getString('nome') || 'Painel'
+  var grupos = listaGrupos(painel.getString('grupos'))
 
-    for (var t = 0; t < todas.length; t++) {
-      var reg = todas[t]
-      var gidReg = reg.getInt('projeto_group_id')
-      if (gid !== null && gidReg !== gid) continue
-      totalRecorte++
-
-      if (!reg.getBool('aberta')) {
-        var pzF = msDe(reg.getString('prazo'))
-        if (pzF !== null) {
-          fechComPrazo++
-          if (reg.getBool('aderente_prazo')) fechAderente++
+  // ---------- 2) blocos e ritmo ----------
+  // Painel sem configuração própria herda bhc_config (a da parede de hoje).
+  var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
+  var segundos = 20
+  try {
+    var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
+    if (cf.length) {
+      var bl = cf[0].getString('tv_blocos')
+      if (bl) {
+        var obj = JSON.parse(bl)
+        var ks0 = ['numeros', 'aging', 'carga', 'serie', 'risco']
+        for (var ik0 = 0; ik0 < ks0.length; ik0++) {
+          if (obj[ks0[ik0]] === false) blocos[ks0[ik0]] = false
         }
-        continue
       }
-
-      abertas++
-      var pz = msDe(reg.getString('prazo'))
-      if (pz === null) semPrazo++
-      else if (pz < agora) vencidas++
-      else emDia++
-
-      // IDADE: criada_em e a fonte. aging_dias cobre registro antigo sem criada_em.
-      var cr = msDe(reg.getString('criada_em'))
-      var idade = null
-      if (cr !== null) idade = hojeDia - diaLocal(cr)
-      else {
-        var ag = reg.getInt('aging_dias')
-        if (!isNaN(ag) && ag > 0) idade = ag
-      }
-      if (idade === null) {
-        semIdade++
-      } else if (idade > 90) {
-        a900++
-      } else if (idade > 30) {
-        a90++
-      } else {
-        a30++
-      }
-
-      var rid = String(reg.getInt('responsavel_id'))
-      var nome = reg.getString('responsavel_nome') || 'Sem responsavel'
-      if (!porPessoa[rid]) porPessoa[rid] = { nome: nome, abertas: 0, vencidas: 0 }
-      porPessoa[rid].abertas++
-      if (pz !== null && pz < agora) porPessoa[rid].vencidas++
+      var sg0 = cf[0].getInt('tv_segundos_slide')
+      if (!isNaN(sg0) && sg0 >= 10) segundos = Math.min(sg0, 600)
     }
+  } catch (errB) {}
+  var brutoBlocos = painel.getString('tv_blocos')
+  if (brutoBlocos) {
+    try {
+      var objP = JSON.parse(brutoBlocos)
+      var ksP = ['numeros', 'aging', 'carga', 'serie', 'risco']
+      for (var ikP = 0; ikP < ksP.length; ikP++) {
+        blocos[ksP[ikP]] = objP[ksP[ikP]] !== false
+      }
+    } catch (errBP) {
+      $app.logger().warn('bhc tv: blocos do painel ilegíveis', 'erro', String(errBP))
+    }
+  }
+  var sgP = painel.getInt('tv_segundos_slide')
+  if (!isNaN(sgP) && sgP >= 10) segundos = Math.min(sgP, 600)
 
-    var carga = []
-    var chaves = Object.keys(porPessoa)
-    for (var c = 0; c < chaves.length; c++) {
-      carga.push({
-        nome: porPessoa[chaves[c]].nome,
-        abertas: porPessoa[chaves[c]].abertas,
-        vencidas: porPessoa[chaves[c]].vencidas,
+  // ---------- 3) nomes dos projetos ----------
+  var nomesProj = {}
+  try {
+    var todosProj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0, {})
+    for (var ip = 0; ip < todosProj.length; ip++) {
+      var g = todosProj[ip].getInt('group_id')
+      nomesProj[String(g)] = todosProj[ip].getString('nome') || 'Projeto ' + g
+    }
+  } catch (errN) {
+    $app.logger().warn('bhc tv: nomes de projeto falharam', 'erro', String(errN))
+  }
+  function nomeDo(g) {
+    if (g === 0) return 'Sem projeto'
+    return nomesProj[String(g)] || 'Projeto ' + g
+  }
+
+  // ---------- 4) de quando é o dado ----------
+  var coletadoMs = null
+  try {
+    var logs = $app.findRecordsByFilter('bhc_sync_log', '', '-terminado_em', 1, 0, {})
+    if (logs.length) {
+      coletadoMs = msDe(logs[0].getString('terminado_em'))
+      if (coletadoMs === null) coletadoMs = msDe(logs[0].getString('iniciado_em'))
+    }
+  } catch (errL) {}
+  if (coletadoMs === null) {
+    try {
+      var ult = $app.db().newQuery('SELECT MAX(snapshot_em) AS m FROM bhc_tarefas').one()
+      if (ult && ult.m) coletadoMs = msDe(ult.m)
+    } catch (errU) {}
+  }
+
+  // ---------- 5) manifesto de slides ----------
+  var slides = [{ chave: 'geral', tipo: 'geral', nome: 'Visão geral', gid: null }]
+  for (var ig = 0; ig < grupos.length; ig++) {
+    slides.push({
+      chave: String(grupos[ig]),
+      tipo: 'projeto',
+      nome: nomeDo(grupos[ig]),
+      gid: grupos[ig],
+    })
+  }
+
+  var meta = {
+    ok: true,
+    painel: { id: painelId, nome: painelNome, slug: painel.getString('slug') || '' },
+    segundos_slide: segundos,
+    blocos: blocos,
+    gerado_em: isoDe(agora),
+    coletado_em: isoDe(coletadoMs),
+  }
+
+  var pedido = lerParam('slide')
+  if (!pedido) {
+    meta.slides = slides
+    try {
+      var c0 = $app
+        .db()
+        .newQuery('SELECT COUNT(*) AS q FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0)')
+        .one()
+      meta.vazio = n(c0.q) === 0
+    } catch (errZ) {
+      meta.vazio = false
+    }
+    return e.json(200, meta)
+  }
+
+  // ---------- 6) recorte pedido ----------
+  var alvoGrupos = null
+  var nomeSlide = 'Visão geral'
+  var pedidoGid = null
+  if (pedido === 'geral') {
+    alvoGrupos = grupos
+  } else {
+    if (!/^\d+$/.test(pedido)) {
+      return e.json(400, { ok: false, motivo: 'slide', mensagem: 'slide inválido.' })
+    }
+    pedidoGid = parseInt(pedido, 10)
+    // grupo que NÃO está neste painel é 404 explícito: devolver o geral daria
+    // ao slide o número do todo e ninguém perceberia na parede
+    if (grupos.indexOf(pedidoGid) < 0) {
+      return e.json(404, {
+        ok: false,
+        motivo: 'fora_do_painel',
+        mensagem: 'Este projeto não pertence a este painel.',
       })
     }
-    carga.sort(function (a, b) {
-      return b.abertas - a.abertas
-    })
-    var topo = carga.slice(0, 6)
+    alvoGrupos = [pedidoGid]
+    nomeSlide = nomeDo(pedidoGid)
+  }
+
+  // lista literal de inteiros, montada DEPOIS de validada: nenhum texto do
+  // pedido entra no SQL. Painel sem grupo marcado não pode virar "IN ()".
+  var lista = ''
+  for (var il = 0; il < alvoGrupos.length; il++) {
+    if (il > 0) lista += ','
+    lista += String(parseInt(String(alvoGrupos[il]), 10))
+  }
+  var semGrupo = alvoGrupos.length === 0
+  var filtroGrupo = semGrupo ? ' AND 1 = 0 ' : ' AND projeto_group_id IN (' + lista + ') '
+  var vivo = ' WHERE (removida IS NULL OR removida = 0) ' + filtroGrupo
+
+  // ---------- 7) cache de 30 s ----------
+  var CACHE_MS = 30000
+  var chaveCache = pedido
+  var cacheEm = null
+  var cacheCorpo = ''
+  try {
+    var regCache = $app
+      .db()
+      .newQuery('SELECT corpo, gerado_em FROM bhc_tv_cache WHERE painel_id = {:p} AND slide = {:s}')
+      .bind({ p: painelId, s: chaveCache })
+      .all()
+    if (regCache && regCache.length) {
+      cacheCorpo = String(regCache[0].corpo || '')
+      cacheEm = msDe(regCache[0].gerado_em)
+    }
+  } catch (errC) {
+    $app.logger().warn('bhc tv: cache ilegível', 'erro', String(errC))
+  }
+
+  var corpo = null
+  var doCache = false
+  if (cacheCorpo && cacheEm !== null && agora - cacheEm < CACHE_MS) {
+    try {
+      corpo = JSON.parse(cacheCorpo)
+      doCache = true
+    } catch (errCC) {
+      corpo = null
+    }
+  }
+
+  // ---------- 8) agregação em SQL ----------
+  if (!corpo) {
+    // idade em DIAS LOCAIS: date(col,'-3 hours') traz o dia de São Paulo, e o
+    // CAST evita que 90,4 dias conte como "mais de 90" por fração
+    var idade = "CAST(julianday(:hoje) - julianday(date(criada_em, '-3 hours')) AS INTEGER)"
+    var sqlUnico =
+      'SELECT COUNT(*) AS total, ' +
+      'SUM(CASE WHEN aberta = 1 THEN 1 ELSE 0 END) AS abertas, ' +
+      "SUM(CASE WHEN aberta = 1 AND (prazo IS NULL OR prazo = '') THEN 1 ELSE 0 END) AS sem_prazo, " +
+      "SUM(CASE WHEN aberta = 1 AND prazo IS NOT NULL AND prazo <> '' AND prazo < :agora THEN 1 ELSE 0 END) AS vencidas, " +
+      "SUM(CASE WHEN aberta = 1 AND prazo IS NOT NULL AND prazo <> '' AND prazo >= :agora THEN 1 ELSE 0 END) AS em_dia, " +
+      "SUM(CASE WHEN aberta = 1 AND criada_em IS NOT NULL AND criada_em <> '' AND " +
+      idade +
+      ' > 90 THEN 1 ELSE 0 END) AS a900, ' +
+      "SUM(CASE WHEN aberta = 1 AND criada_em IS NOT NULL AND criada_em <> '' AND " +
+      idade +
+      ' > 30 AND ' +
+      idade +
+      ' <= 90 THEN 1 ELSE 0 END) AS a90, ' +
+      "SUM(CASE WHEN aberta = 1 AND criada_em IS NOT NULL AND criada_em <> '' AND " +
+      idade +
+      ' <= 30 THEN 1 ELSE 0 END) AS a30, ' +
+      "SUM(CASE WHEN aberta = 1 AND (criada_em IS NULL OR criada_em = '') THEN 1 ELSE 0 END) AS sem_idade, " +
+      "SUM(CASE WHEN aberta = 0 AND prazo IS NOT NULL AND prazo <> '' THEN 1 ELSE 0 END) AS fech_com_prazo, " +
+      "SUM(CASE WHEN aberta = 0 AND prazo IS NOT NULL AND prazo <> '' AND aderente_prazo = 1 THEN 1 ELSE 0 END) AS fech_aderente, " +
+      "SUM(CASE WHEN aberta = 0 AND fechada_em IS NOT NULL AND fechada_em <> '' AND fechada_em >= :corte30 THEN 1 ELSE 0 END) AS fech_30d " +
+      'FROM bhc_tarefas' +
+      vivo
+
+    var hojeIso = isoDe(hojeDia * 86400000 + 3 * 3600000)
+    var corte30 = isoDe((hojeDia - 30) * 86400000 + 3 * 3600000)
+    var agg = null
+    try {
+      agg = $app
+        .db()
+        .newQuery(sqlUnico)
+        .bind({ agora: isoDe(agora), hoje: hojeIso, corte30: corte30 })
+        .one()
+    } catch (errA) {
+      $app.logger().error('bhc tv: agregação falhou', 'erro', String(errA))
+      return e.json(500, {
+        ok: false,
+        motivo: 'agregacao',
+        mensagem: 'Não consegui calcular os números agora.',
+      })
+    }
+
+    var abertas = n(agg.abertas)
+    var vencidas = n(agg.vencidas)
+    var semPrazo = n(agg.sem_prazo)
+    var emDia = n(agg.em_dia)
+    var a30 = n(agg.a30)
+    var a90 = n(agg.a90)
+    var a900 = n(agg.a900)
+    var semIdade = n(agg.sem_idade)
+    var fechComPrazo = n(agg.fech_com_prazo)
+    var fechAderente = n(agg.fech_aderente)
+
+    // ---------- carga por pessoa (top 6) ----------
+    var carga = []
+    var cargaTotal = 0
+    try {
+      var sqlCarga =
+        "SELECT responsavel_id AS rid, COALESCE(MAX(responsavel_nome), '') AS nome, " +
+        'COUNT(*) AS abertas, ' +
+        "SUM(CASE WHEN prazo IS NOT NULL AND prazo <> '' AND prazo < :agora THEN 1 ELSE 0 END) AS vencidas " +
+        'FROM bhc_tarefas' +
+        ' WHERE (removida IS NULL OR removida = 0) AND aberta = 1 ' +
+        filtroGrupo +
+        'GROUP BY responsavel_id ORDER BY abertas DESC LIMIT 60'
+      var cargasRs = $app
+        .db()
+        .newQuery(sqlCarga)
+        .bind({ agora: isoDe(agora) })
+        .all()
+      for (var ic = 0; ic < cargasRs.length; ic++) {
+        cargaTotal++
+        if (carga.length < 6) {
+          carga.push({
+            nome: String(cargasRs[ic].nome || '') || 'Sem responsável',
+            abertas: n(cargasRs[ic].abertas),
+            vencidas: n(cargasRs[ic].vencidas),
+          })
+        }
+      }
+    } catch (errCg) {
+      $app.logger().warn('bhc tv: carga falhou', 'erro', String(errCg))
+    }
     var concentracao = abertas > 0 && carga.length ? pc(carga[0].abertas, abertas) : null
 
-    // ---------- serie do backlog (uma por dia, no recorte) ----------
+    // ---------- série do backlog ----------
+    // O snapshot do grupo 0 é o CONSOLIDADO (legado). "Sem projeto" é gravado em
+    // -1 pela ingestão, e é essa linha que o slide do grupo 0 lê.
     var serie = []
-    try {
-      var filtroSerie = 'projeto_group_id = ' + (gid === null ? 0 : gid)
-      var snaps = $app.findRecordsByFilter('bhc_snapshots', filtroSerie, '-data', 14, 0, {})
-      for (var s = snaps.length - 1; s >= 0; s--) {
-        serie.push({
-          data: rotuloDia(snaps[s].getString('data')),
-          abertas: snaps[s].getInt('abertas'),
-        })
+    if (!semGrupo) {
+      var listaSnap = ''
+      for (var isg = 0; isg < alvoGrupos.length; isg++) {
+        if (isg > 0) listaSnap += ','
+        listaSnap += String(alvoGrupos[isg] === 0 ? -1 : alvoGrupos[isg])
       }
-    } catch (errS) {}
+      try {
+        var srs = $app
+          .db()
+          .newQuery(
+            'SELECT data, SUM(abertas) AS abertas FROM bhc_snapshots ' +
+              'WHERE projeto_group_id IN (' +
+              listaSnap +
+              ') GROUP BY data ORDER BY data DESC LIMIT 14',
+          )
+          .all()
+        for (var is = srs.length - 1; is >= 0; is--) {
+          serie.push({ data: rotuloDia(srs[is].data), abertas: n(srs[is].abertas) })
+        }
+      } catch (errS) {
+        $app.logger().warn('bhc tv: série falhou', 'erro', String(errS))
+      }
+    }
 
-    // ---------- alerta de risco: o que explica os numeros ----------
+    // ---------- risco ----------
     var risco = []
     if (vencidas > 0) risco.push({ texto: vencidas + ' fora do prazo', tom: 'vermelho' })
-    if (a900 > 0) risco.push({ texto: a900 + ' abertas ha mais de 90 dias', tom: 'vermelho' })
+    if (a900 > 0) risco.push({ texto: a900 + ' abertas há mais de 90 dias', tom: 'vermelho' })
     if (semPrazo > 0) risco.push({ texto: semPrazo + ' sem prazo definido', tom: 'ambar' })
     if (concentracao !== null && concentracao >= 40 && carga.length) {
       risco.push({ texto: carga[0].nome + ' com ' + concentracao + '% da fila', tom: 'ambar' })
@@ -282,8 +463,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       }
     }
 
-    return {
-      abertas: abertas,
+    corpo = {
       numeros: {
         abertas: abertas,
         vencidas: vencidas,
@@ -293,272 +473,93 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         aderencia: pc(fechAderente, fechComPrazo),
         base_aderencia: fechComPrazo,
       },
-      // As faixas de idade somam o total em aberto (menos as sem criada_em, que
-      // sao contadas a parte e nao inventadas como 0-30). Cor do aging e neutra
-      // de proposito: vermelho/ambar/verde ficam reservados para atraso/sem
-      // prazo/em dia, e nao podem significar duas coisas.
+      // as faixas de idade somam as abertas (menos as sem criada_em, contadas à
+      // parte e nunca inventadas como 0-30). Cor do aging é neutra de propósito.
       aging: [
         { faixa: '0-30', rotulo: '0 a 30 dias', total: a30, tom: 'neutro' },
         { faixa: '31-90', rotulo: '31 a 90 dias', total: a90, tom: 'neutro' },
         { faixa: '>90', rotulo: 'mais de 90 dias', total: a900, tom: 'neutro' },
       ],
       aging_sem_idade: semIdade,
-      carga: topo,
-      carga_restante: carga.length - topo.length,
+      carga: carga,
+      carga_restante: Math.max(0, cargaTotal - carga.length),
       concentracao_pct: concentracao,
       serie: serie,
       risco: risco.slice(0, 4),
-      total: totalRecorte,
+      total: n(agg.total),
+      fechadas_30d: n(agg.fech_30d),
+    }
+
+    // grava o cache; falhar aqui não invalida a resposta
+    try {
+      var corpoJson = JSON.stringify(corpo)
+      var ex = $app
+        .db()
+        .newQuery('SELECT id FROM bhc_tv_cache WHERE painel_id = {:p} AND slide = {:s}')
+        .bind({ p: painelId, s: chaveCache })
+        .all()
+      if (ex && ex.length) {
+        $app
+          .db()
+          .newQuery(
+            'UPDATE bhc_tv_cache SET corpo = {:c}, gerado_em = {:g}, updated = {:g} WHERE painel_id = {:p} AND slide = {:s}',
+          )
+          .bind({ c: corpoJson, g: isoDe(agora), p: painelId, s: chaveCache })
+          .execute()
+      } else {
+        $app
+          .db()
+          .newQuery(
+            'INSERT INTO bhc_tv_cache (id, painel_id, slide, corpo, gerado_em, created, updated) VALUES ({:id}, {:p}, {:s}, {:c}, {:g}, {:g}, {:g})',
+          )
+          .bind({
+            id: $security.randomString(15),
+            p: painelId,
+            s: chaveCache,
+            c: corpoJson,
+            g: isoDe(agora),
+          })
+          .execute()
+      }
+    } catch (errG) {
+      $app.logger().warn('bhc tv: cache não gravado', 'erro', String(errG))
     }
   }
 
-  var geral = agregar(null)
-
-  // ---------- de quando e o dado ----------
-  var coletadoMs = null
-  for (var ti = 0; ti < todas.length; ti++) {
-    var ss = msDe(todas[ti].getString('snapshot_em'))
-    if (ss !== null && (coletadoMs === null || ss > coletadoMs)) coletadoMs = ss
-  }
-  if (coletadoMs === null) {
-    try {
-      var logs = $app.findRecordsByFilter('bhc_sync_log', '', '-terminado_em', 1, 0, {})
-      if (logs.length) {
-        var tl = msDe(logs[0].getString('terminado_em'))
-        if (tl === null) tl = msDe(logs[0].getString('iniciado_em'))
-        coletadoMs = tl
-      }
-    } catch (errL) {}
-  }
-  if (coletadoMs === null) {
-    try {
-      var prj = $app.findRecordsByFilter('bhc_projetos', '', '-ultima_sync', 1, 0, {})
-      if (prj.length) coletadoMs = msDe(prj[0].getString('ultima_sync'))
-    } catch (errP) {}
-  }
-
-  // ---------- blocos ligados e ritmo (padrao: tudo ligado, 20 s) ----------
-  var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
-  var segundos = 20
+  // ---------- 9) banco vazio? ----------
+  // vazio = não existe tarefa nenhuma. Recorte sem tarefa é outra coisa: a
+  // coleta rodou e aquele recorte está limpo.
+  var baseVazia = false
   try {
-    var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
-    if (cf.length) {
-      var bruto = cf[0].getString('tv_blocos')
-      if (bruto) {
-        var obj = JSON.parse(bruto)
-        var ks = ['numeros', 'aging', 'carga', 'serie', 'risco']
-        for (var ik = 0; ik < ks.length; ik++) {
-          if (obj[ks[ik]] === false) blocos[ks[ik]] = false
-        }
-      }
-      var sg = cf[0].getInt('tv_segundos_slide')
-      if (!isNaN(sg) && sg >= 10) segundos = Math.min(sg, 600)
-    }
-  } catch (errB) {
-    // config ilegivel nao pode derrubar a TV: volta para o padrao (todos ligados)
-    $app.logger().warn('bhc tv: config de blocos ilegivel', 'erro', String(errB))
-  }
+    var c2 = $app
+      .db()
+      .newQuery('SELECT COUNT(*) AS q FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0)')
+      .one()
+    baseVazia = n(c2.q) === 0
+  } catch (errV) {}
 
-  // ---------- lista de projetos para o carrossel ----------
-  // Sai de bhc_projetos (nao de uma lista fixa no codigo): projeto novo entra
-  // no rodizio sozinho, projeto desativado sai. O numero de abertas vem da
-  // agregacao acima, nunca do campo gravado na ultima coleta.
   var projetos = []
-  try {
-    var prs = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 200, 0, {})
-    for (var ip = 0; ip < prs.length; ip++) {
-      if (prs[ip].getBool('ativo') === false) continue
-      var g = prs[ip].getInt('group_id')
-      var agr = agregar(g)
-      projetos.push({
-        group_id: g,
-        nome: prs[ip].getString('nome') || 'Projeto ' + g,
-        abertas: agr.abertas,
-        vencidas: agr.numeros.vencidas,
-        acima90: agr.numeros.acima90,
-      })
-    }
-  } catch (errPr) {
-    $app.logger().warn('bhc tv: lista de projetos falhou', 'erro', String(errPr))
+  for (var ipr = 0; ipr < grupos.length; ipr++) {
+    projetos.push({ group_id: grupos[ipr], nome: nomeDo(grupos[ipr]) })
   }
 
-  // ---------- resposta ----------
-  var recorte = gidFiltro === null ? geral : agregar(gidFiltro)
-
-  var nomeProjeto = ''
-  if (gidFiltro !== null) {
-    for (var ipn = 0; ipn < projetos.length; ipn++) {
-      if (projetos[ipn].group_id === gidFiltro) {
-        nomeProjeto = projetos[ipn].nome
-        break
-      }
-    }
-  }
-
-  return e.json(200, {
-    ok: true,
-    gerado_em: isoDe(agora),
-    coletado_em: isoDe(coletadoMs),
-    grupo: gidFiltro,
-    projeto_nome: nomeProjeto,
-    segundos_slide: segundos,
-    blocos: blocos,
-    projetos: projetos,
-    numeros: recorte.numeros,
-    aging: recorte.aging,
-    aging_sem_idade: recorte.aging_sem_idade,
-    carga: recorte.carga,
-    carga_restante: recorte.carga_restante,
-    concentracao_pct: recorte.concentracao_pct,
-    serie: recorte.serie,
-    risco: recorte.risco,
-    // vazio = o BANCO nao tem tarefa nenhuma ("aguardando a primeira coleta").
-    // Um projeto sem tarefa e outra coisa (total_recorte = 0) e nao pode ser
-    // contado como base vazia: no carrossel, isso diria que a coleta nao rodou
-    // quando ela rodou e o projeto e que esta limpo.
-    vazio: todas.length === 0,
-    total_recorte: recorte.total,
-    truncado: todas.length >= 20000,
-  })
-})
-
-// =====================================================================
-// CONFIGURACAO DA TV — leitura e gravacao, somente administrador
-// =====================================================================
-// A TV le blocos e ritmo pela propria rota de agregados. Este par de rotas
-// existe para a TELA DE CONFIGURACAO (/tv/config), que exige sessao de
-// administrador. A chave da TV NAO abre esta rota: ela e so-leitura por
-// definicao, e escrita de configuracao com uma chave que fica colada na parede
-// seria escalada.
-
-routerAdd('GET', '/backend/v1/bhc-tv-config', (e) => {
-  var porSessao = false
-  try {
-    porSessao = !!e.auth && e.auth.getBool('admin') === true
-  } catch (x1) {
-    porSessao = false
-  }
-  var porToken = false
-  try {
-    var esperado = ($secrets.get('BHC_EVENTO_TOKEN') || '').trim()
-    var recebido = String(e.request.header.get('X-Bhc-Token') || '').trim()
-    porToken = !!esperado && recebido === esperado
-  } catch (x2) {}
-  if (!porSessao && !porToken) {
-    return e.json(401, { ok: false, mensagem: 'Somente administrador.' })
-  }
-
-  var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
-  var segundos = 20
-  try {
-    var achados = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
-    if (achados.length) {
-      var bruto = achados[0].getString('tv_blocos')
-      if (bruto) {
-        var obj = JSON.parse(bruto)
-        var ks = ['numeros', 'aging', 'carga', 'serie', 'risco']
-        for (var i = 0; i < ks.length; i++) {
-          if (obj[ks[i]] === false) blocos[ks[i]] = false
-        }
-      }
-      var sg = achados[0].getInt('tv_segundos_slide')
-      if (!isNaN(sg) && sg >= 10) segundos = Math.min(sg, 600)
-    }
-  } catch (err) {
-    $app.logger().warn('bhc tv-config leitura', 'erro', String(err))
-  }
-
-  var chave = ($secrets.get('BHC_TV_TOKEN') || '').trim()
-  return e.json(200, {
-    ok: true,
-    blocos: blocos,
-    segundos_slide: segundos,
-    // a chave so vai para quem tem sessao de administrador: e com ela que a
-    // tela monta o endereco completo da TV para copiar
-    chave: porSessao ? chave : '',
-    tem_chave: !!chave,
-  })
-})
-
-routerAdd('POST', '/backend/v1/bhc-tv-config', (e) => {
-  var porSessao = false
-  try {
-    porSessao = !!e.auth && e.auth.getBool('admin') === true
-  } catch (x1) {
-    porSessao = false
-  }
-  var porToken = false
-  try {
-    var esperado = ($secrets.get('BHC_EVENTO_TOKEN') || '').trim()
-    var recebido = String(e.request.header.get('X-Bhc-Token') || '').trim()
-    porToken = !!esperado && recebido === esperado
-  } catch (x2) {}
-  if (!porSessao && !porToken) {
-    return e.json(401, { ok: false, mensagem: 'Somente administrador.' })
-  }
-
-  var corpo = {}
-  try {
-    corpo = e.requestInfo().body || {}
-  } catch (x3) {
-    return e.json(400, { ok: false, mensagem: 'Corpo invalido: esperado JSON.' })
-  }
-  var entrada = corpo.blocos
-  if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) {
-    return e.json(400, { ok: false, mensagem: 'Informe blocos com os cinco nomes.' })
-  }
-
-  var ks = ['numeros', 'aging', 'carga', 'serie', 'risco']
-  var limpo = {}
-  var algum = false
-  for (var i = 0; i < ks.length; i++) {
-    var v = entrada[ks[i]]
-    limpo[ks[i]] = v === true || v === 'true' || v === 1
-    if (limpo[ks[i]]) algum = true
-  }
-  if (!algum) {
-    // TV sem bloco nenhum e uma tela preta: isso nao e configuracao, e defeito
-    return e.json(400, {
-      ok: false,
-      mensagem: 'A TV precisa de pelo menos um bloco ligado.',
-    })
-  }
-
-  // Ritmo do carrossel. O piso de 10 s e regra de produto: abaixo disso a tela
-  // troca antes de o olho terminar de ler o numero. Ausente = mantem o atual,
-  // para a tela poder salvar so os blocos sem zerar o ritmo.
-  var segundos = null
-  if (corpo.segundos_slide !== undefined && corpo.segundos_slide !== null) {
-    var n = parseInt(String(corpo.segundos_slide), 10)
-    if (isNaN(n)) {
-      return e.json(400, { ok: false, mensagem: 'segundos_slide precisa ser um numero.' })
-    }
-    if (n < 10) {
-      return e.json(400, {
-        ok: false,
-        mensagem: 'O rodizio precisa de pelo menos 10 segundos por slide.',
-      })
-    }
-    if (n > 600) {
-      return e.json(400, { ok: false, mensagem: 'O maximo e 600 segundos por slide.' })
-    }
-    segundos = n
-  }
-
-  try {
-    var col = $app.findCollectionByNameOrId('bhc_config')
-    var achados = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
-    var reg = achados.length ? achados[0] : new Record(col)
-    if (!achados.length) reg.set('titulo', 'Grupo BHC')
-    reg.set('tv_blocos', JSON.stringify(limpo))
-    if (segundos !== null) reg.set('tv_segundos_slide', segundos)
-    $app.save(reg)
-    $app
-      .logger()
-      .info('bhc tv-config gravada', 'blocos', JSON.stringify(limpo), 'segundos', String(segundos))
-    return e.json(200, { ok: true, blocos: limpo, segundos_slide: segundos })
-  } catch (err) {
-    $app.logger().error('bhc tv-config gravacao falhou', 'erro', String(err))
-    return e.json(400, { ok: false, mensagem: 'Falha ao gravar: ' + String(err) })
-  }
+  meta.slide = pedido
+  meta.slide_nome = nomeSlide
+  meta.slide_tipo = pedido === 'geral' ? 'geral' : 'projeto'
+  meta.slide_gid = pedidoGid
+  meta.grupos = grupos
+  meta.projetos = projetos
+  meta.de_cache = doCache
+  meta.numeros = corpo.numeros
+  meta.aging = corpo.aging
+  meta.aging_sem_idade = corpo.aging_sem_idade
+  meta.carga = corpo.carga
+  meta.carga_restante = corpo.carga_restante
+  meta.concentracao_pct = corpo.concentracao_pct
+  meta.serie = corpo.serie
+  meta.risco = corpo.risco
+  meta.vazio = baseVazia
+  meta.total_recorte = corpo.total
+  meta.fechadas_30d = corpo.fechadas_30d
+  return e.json(200, meta)
 })

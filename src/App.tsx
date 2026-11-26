@@ -13,6 +13,7 @@ import Coletas from '@/pages/Coletas'
 import EnviarDados from '@/pages/EnviarDados'
 import Acessos from '@/pages/Acessos'
 import TvConfig from '@/pages/TvConfig'
+import Paineis from '@/pages/Paineis'
 import Tv from '@/pages/Tv'
 import NotFound from '@/pages/NotFound'
 import { useSessao } from '@/lib/auth'
@@ -33,8 +34,9 @@ const App = () => (
         <Route path="/entrar" element={<Entrar />} />
         {/* O modo TV fica FORA do Protegido e FORA do Layout: a televisão da
             parede não digita senha e não tem menu. A autorização dela é a chave
-            só-leitura no endereço, validada pela rota /backend/v1/bhc-tv, que
-            devolve apenas agregado. */}
+            do PAINEL no endereço (?k=...), validada pela rota /backend/v1/bhc-tv,
+            que devolve apenas agregado. Um link abre um painel; outro link
+            abre outro painel. */}
         <Route path="/tv" element={<Tv />} />
         <Route
           element={
@@ -50,6 +52,7 @@ const App = () => (
           <Route path="/atualizacoes" element={<Coletas />} />
           <Route path="/enviar" element={<EnviarDados />} />
           <Route path="/acessos" element={<Acessos />} />
+          <Route path="/paineis" element={<Paineis />} />
           <Route path="/tv/config" element={<TvConfig />} />
         </Route>
         <Route path="*" element={<NotFound />} />

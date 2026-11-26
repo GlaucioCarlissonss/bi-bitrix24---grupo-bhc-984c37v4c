@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-25T23:45:43.833Z",
+  "generatedAt": "2026-11-26T00:57:20.204Z",
   "collections": [
     {
       "name": "users",
@@ -29,14 +29,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "admin",
@@ -102,17 +107,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE UNIQUE INDEX `idx_bhc_projetos_group` ON `bhc_projetos` (`group_id`)"]
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_projetos_group` ON `bhc_projetos` (`group_id`)"
+      ]
     },
     {
       "name": "bhc_tarefas",
@@ -232,7 +244,12 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["0-30", "31-90", ">90", "sem_prazo"]
+          "selectValues": [
+            "0-30",
+            "31-90",
+            ">90",
+            "sem_prazo"
+          ]
         },
         {
           "name": "aberta",
@@ -275,14 +292,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "removida",
@@ -302,7 +324,8 @@
         "CREATE INDEX `idx_bhc_tarefas_projeto` ON `bhc_tarefas` (`projeto_group_id`)",
         "CREATE INDEX `idx_bhc_tarefas_resp` ON `bhc_tarefas` (`responsavel_id`)",
         "CREATE INDEX `idx_bhc_tarefas_aberta` ON `bhc_tarefas` (`aberta`)",
-        "CREATE INDEX `idx_bhc_tarefas_removida` ON `bhc_tarefas` (`removida`)"
+        "CREATE INDEX `idx_bhc_tarefas_removida` ON `bhc_tarefas` (`removida`)",
+        "CREATE INDEX `idx_bhc_tarefas_grupo_aberta` ON `bhc_tarefas` (`projeto_group_id`, `aberta`)"
       ]
     },
     {
@@ -441,14 +464,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -519,14 +547,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
       "indexes": [
@@ -561,7 +594,11 @@
           "type": "select",
           "required": false,
           "system": false,
-          "selectValues": ["ok", "parcial", "erro"]
+          "selectValues": [
+            "ok",
+            "parcial",
+            "erro"
+          ]
         },
         {
           "name": "mensagem",
@@ -598,17 +635,24 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         }
       ],
-      "indexes": ["CREATE INDEX `idx_bhc_log_inicio` ON `bhc_sync_log` (`iniciado_em`)"]
+      "indexes": [
+        "CREATE INDEX `idx_bhc_log_inicio` ON `bhc_sync_log` (`iniciado_em`)"
+      ]
     },
     {
       "name": "bhc_config",
@@ -644,14 +688,19 @@
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate"]
+          "autodateTriggers": [
+            "onCreate"
+          ]
         },
         {
           "name": "updated",
           "type": "autodate",
           "required": false,
           "system": false,
-          "autodateTriggers": ["onCreate", "onUpdate"]
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
         },
         {
           "name": "tv_blocos",
@@ -667,6 +716,143 @@
         }
       ],
       "indexes": []
+    },
+    {
+      "name": "bhc_paineis",
+      "type": "base",
+      "apiRules": {
+        "list": "@request.auth.admin = true",
+        "view": "@request.auth.admin = true",
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "nome",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "slug",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "grupos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "token",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tv_segundos_slide",
+          "type": "number",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "tv_blocos",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "ativo",
+          "type": "bool",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_paineis_token` ON `bhc_paineis` (`token`)",
+        "CREATE UNIQUE INDEX `idx_bhc_paineis_slug` ON `bhc_paineis` (`slug`)"
+      ]
+    },
+    {
+      "name": "bhc_tv_cache",
+      "type": "base",
+      "apiRules": {
+        "list": null,
+        "view": null,
+        "create": null,
+        "update": null,
+        "delete": null
+      },
+      "fields": [
+        {
+          "name": "painel_id",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "slide",
+          "type": "text",
+          "required": true,
+          "system": false
+        },
+        {
+          "name": "corpo",
+          "type": "text",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "gerado_em",
+          "type": "date",
+          "required": false,
+          "system": false
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate"
+          ]
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "required": false,
+          "system": false,
+          "autodateTriggers": [
+            "onCreate",
+            "onUpdate"
+          ]
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX `idx_bhc_tv_cache_chave` ON `bhc_tv_cache` (`painel_id`, `slide`)"
+      ]
     }
   ]
 }

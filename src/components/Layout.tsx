@@ -117,6 +117,29 @@ export default function Layout() {
     lerFrescor()
   }, [local.pathname, lerFrescor])
 
+  /* Retomada: se a pessoa recarregar a página no meio de uma carga, a barra
+     precisa voltar. Sem isso, quem atualizasse o navegador perderia o
+     acompanhamento e ficaria sem saber que a carga continua rodando. */
+  useEffect(() => {
+    let ativo = true
+    progressoDaCarga().then((p) => {
+      if (!ativo || !p) return
+      if (p.em_andamento && p.tem_progresso) {
+        setProgresso(p)
+        setAtualizando(true)
+        assinatura.current = `${p.lote}/${p.enviadas}/${p.total_lotes}`
+        comecou.current = Date.now()
+        ultimoAvanco.current = Date.now()
+        acompanhar()
+      }
+    })
+    return () => {
+      ativo = false
+    }
+    // roda uma vez, ao montar a moldura
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // estado do canal: só quando a sessão é de administrador
   useEffect(() => {
     if (!usuario?.admin) return

@@ -460,16 +460,22 @@ function EditorPainel({
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
 
-  /* A LISTA é só os 10 maiores (o servidor já corta). O que a busca filtra é
-     esse conjunto — não a base inteira: oferecer projeto que não está entre os
-     dez maiores encheria a tela de opção que a gestão não pediu. */
-  const total = Math.min(projetos.length, LIMITE_LISTA)
-  const topo = useMemo(() => projetos.slice(0, LIMITE_LISTA), [projetos])
+  /* A LISTA oferece os 10 maiores (o servidor já corta). Mas projeto JÁ SALVO
+     que caiu fora do top 10 também aparece, marcado como "fora dos 10 maiores":
+     escondê-lo faria o painel perder esse projeto na próxima gravação, sem
+     ninguém ter desmarcado nada — apagar em silêncio é pior que mostrar a
+     verdade. A busca filtra esse conjunto, não a base inteira. */
+  const topo = useMemo(() => projetos.filter((p) => p.no_topo !== false), [projetos])
+  const foraDoTop10 = useMemo(() => projetos.filter((p) => p.no_topo === false), [projetos])
+  const disponiveis = useMemo(() => [...topo, ...foraDoTop10], [topo, foraDoTop10])
+  const total = topo.length
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    if (!q) return topo
-    return topo.filter((p) => p.nome.toLowerCase().includes(q) || String(p.group_id).includes(q))
-  }, [topo, busca])
+    if (!q) return disponiveis
+    return disponiveis.filter(
+      (p) => p.nome.toLowerCase().includes(q) || String(p.group_id).includes(q),
+    )
+  }, [disponiveis, busca])
   const marcadosNoFiltro = filtrados.filter((p) => grupos.includes(p.group_id)).length
   const cheio = grupos.length >= MAX_PROJETOS
 
@@ -602,7 +608,7 @@ function EditorPainel({
                     : 'text-[11px] font-semibold tabular-nums text-slate-700'
                 }
               >
-                {grupos.length} de {total} marcados
+                {grupos.length} de {Math.min(total, LIMITE_LISTA)} marcados
               </span>
               <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                 máximo {MAX_PROJETOS}
@@ -627,6 +633,14 @@ function EditorPainel({
           {busca ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
               {marcadosNoFiltro} de {filtrados.length} marcados neste filtro
+            </p>
+          ) : null}
+
+          {grupos.length > MAX_PROJETOS ? (
+            <p className="mt-2 rounded-md border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-900">
+              Este painel está salvo com <strong>{grupos.length} projetos</strong> e o máximo agora
+              é {MAX_PROJETOS}. Nada muda na TV até você salvar: desmarque{' '}
+              {grupos.length - MAX_PROJETOS} para poder gravar.
             </p>
           ) : null}
 
@@ -740,6 +754,17 @@ function EditorPainel({
           {grupos.length === 0 ? (
             <span className="text-[11px] text-muted-foreground">
               Marque pelo menos um projeto: o painel precisa mostrar alguma coisa.
+            </span>
+          ) : null}
+          {grupos.length > MAX_PROJETOS ? (
+            <span className="text-[11px] font-medium text-amber-800">
+              Desmarque {grupos.length - MAX_PROJETOS} projeto(s): o máximo é {MAX_PROJETOS}.
+            </span>
+          ) : null}
+          {segundos !== (painel?.tv_segundos_slide ?? segundos) &&
+          (segundos < RITMO_MIN || segundos > RITMO_MAX) ? (
+            <span className="text-[11px] font-medium text-amber-800">
+              O rodízio vai de {RITMO_MIN} a {RITMO_MAX} segundos.
             </span>
           ) : null}
         </div>

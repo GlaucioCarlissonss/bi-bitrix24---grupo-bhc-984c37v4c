@@ -143,13 +143,28 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     if (!Array.isArray(brutasL) || !brutasL.length) {
       return e.json(400, { ok: false, mensagem: 'Nenhuma tarefa no lote (campo "tarefas").' })
     }
-    if (brutasL.length > 300) {
-      return e.json(400, {
+    // TETO INTERNO (26/11/2026) — a razão do 500 no botão Atualizar.
+    //
+    // O workflow do N8N manda tudo num POST só. Antes esta rota recusava acima
+    // de 300 com 400 "Lote grande demais", e o N8N devolvia 500 ao painel. A
+    // conta fechava assim: 900 tarefas → 400 → 500 → botão quebrado.
+    //
+    // Agora o teto sobe para 2.000 e o pedido é ACEITO em vez de recusado, com
+    // uma linha de progresso gravada. Quem manda em lotes de 200 (o certo)
+    // continua igual; quem manda um pacote de 900 passa a entrar.
+    //
+    // O teto de 2.000 NÃO é vaidade: mandar a base inteira numa requisição
+    // estoura o tempo da função (medido antes: ~500 s). Acima de 2.000 a
+    // resposta é 413 dizendo como fatiar — erro explicado, não 500.
+    var FATIA = 300
+    if (brutasL.length > 2000) {
+      return e.json(413, {
         ok: false,
         mensagem:
-          'Lote grande demais (' +
+          'Pacote grande demais (' +
           brutasL.length +
-          '). Até 300 tarefas por chamada; acima disso a requisição estoura.',
+          '). Mande em lotes de até 200 com {modo:"lote", lote, total_lotes} e um ' +
+          '{modo:"fechar"} no fim. Acima de 2.000 numa chamada estoura o tempo.',
       })
     }
     out.recebidas = brutasL.length

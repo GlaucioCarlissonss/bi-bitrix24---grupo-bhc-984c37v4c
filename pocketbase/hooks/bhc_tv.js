@@ -177,11 +177,18 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
   var painelId = painel.id
   var painelNome = painel.getString('nome') || 'Painel'
+  // TÍTULO DO CABEÇALHO: é o painel, não o slide. Vazio = usa o nome, para
+  // painel antigo (antes do campo tv_titulo) nunca ficar sem título na parede.
+  var painelTitulo = String(painel.getString('tv_titulo') || '').trim() || painelNome
   var grupos = listaGrupos(painel.getString('grupos'))
 
   // ---------- 2) blocos e ritmo (painel herda bhc_config se não tiver próprio) ----------
   var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
-  var segundos = 20
+  // PADRÃO DE 60 s (tarefa de 25/11). O piso de 30 s vale para o que se SALVA
+  // em /paineis, não para o que já está gravado: um painel salvo com 20 s
+  // continua com 20 s na parede até alguém salvar o campo de propósito. O
+  // servidor não "conserta" em silêncio o ritmo de uma TV que está no ar.
+  var segundos = 60
   try {
     var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0)
     if (cf.length) {
@@ -194,7 +201,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         }
       }
       var sg0 = cf[0].getInt('tv_segundos_slide')
-      if (!isNaN(sg0) && sg0 >= 10) segundos = Math.min(sg0, 600)
+      if (!isNaN(sg0) && sg0 >= 5) segundos = Math.min(sg0, 600)
     }
   } catch (errB) {}
   var brutoBlocos = painel.getString('tv_blocos')
@@ -208,7 +215,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
   }
   var sgP = painel.getInt('tv_segundos_slide')
-  if (!isNaN(sgP) && sgP >= 10) segundos = Math.min(sgP, 600)
+  if (!isNaN(sgP) && sgP >= 5) segundos = Math.min(sgP, 600)
 
   // ---------- 3) nomes dos projetos ----------
   var nomesProj = {}
@@ -248,7 +255,12 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
   var meta = {
     ok: true,
-    painel: { id: painelId, nome: painelNome, slug: painel.getString('slug') || '' },
+    painel: {
+      id: painelId,
+      nome: painelNome,
+      titulo: painelTitulo,
+      slug: painel.getString('slug') || '',
+    },
     segundos_slide: segundos,
     blocos: blocos,
     gerado_em: isoDe(agora),

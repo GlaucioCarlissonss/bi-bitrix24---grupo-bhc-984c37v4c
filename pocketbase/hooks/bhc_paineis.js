@@ -14,9 +14,39 @@
 // O TOKEN NASCE ALEATÓRIO AQUI (40 caracteres) e só aparece para quem tem sessão
 // de administrador: é ele que a tela transforma em /tv?k=... para copiar.
 //
+// MUDANÇAS DE 25/11/2026 (tarefa da DONA):
+//   - a LISTA traz os 10 projetos com mais abertas, em ordem decrescente. A
+//     ordem vem do dado (contagem em bhc_tarefas), nunca de lista fixa no
+//     código. "Sem projeto" (gid 0) NÃO entra: é tarefa sem grupo no Bitrix, não
+//     é projeto, e não pode ocupar vaga entre os dez.
+//   - um painel JÁ SALVO que tenha projeto fora do top 10 continua recebendo
+//     esse projeto na resposta (`fora_do_topo`). Sem isso, abrir a parede e
+//     salvar apagaria em silêncio o projeto que a TV mostra hoje — a tela
+//     precisa poder desmarcar, não perder sem ver.
+//   - MÁXIMO 5 projetos por painel: 6º volta 400 com motivo 'limite'. Desmarcar
+//     é sempre permitido (o limite é do que fica marcado, não da operação).
+//   - RITMO: padrão 60 s, faixa 30..600. Valor fora da faixa ou não numérico
+//     volta 400 com motivo 'ritmo'. Quando o campo NÃO vem no corpo, o valor
+//     gravado é preservado: o painel que está na parede com 20 s continua com
+//     20 s até alguém salvar o campo.
+//   - TÍTULO DA TV (`tv_titulo`): o texto do cabeçalho da parede, separado do
+//     `nome` interno da lista. Vazio conta como "usa o nome".
+//
 // ARMADILHA DO JSVM: o callback roda em outro pool de VM — nada declarado fora
 // dele existe em tempo de execução. Tudo inline.
+//
+// LEITURA SEMPRE COM 5 ARGUMENTOS em findRecordsByFilter: o 6º (objeto de
+// params) derrubava o runtime com 500 sem log de hook (medido em 25/11/2026 na
+// rota da TV). Não reintroduzir.
 routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
+  // ---------- constantes de produto ----------
+  var LIMITE_LISTA = 10 // quantos projetos a tela de gestão oferece
+  var MAX_PROJETOS = 5 // quantos um painel pode mostrar
+  var RITMO_PADRAO = 60
+  var RITMO_MIN = 30
+  var RITMO_MAX = 600
+  var TITULO_MAX = 60
+
   // ---------- autorização ----------
   // Sessão de administrador OU o token de serviço do N8N (o mesmo da ingestão).
   // A chave de TV de um painel NÃO abre esta rota: uma chave que fica colada na
@@ -73,6 +103,16 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
   function isoAgora() {
     return new Date().toISOString().replace('T', ' ')
   }
+  // Lê o ritmo enviado. Devolve { v: número } ou { erro: 'ritmo_nao_numero' }.
+  // A FAIXA 30..600 é conferida depois, e só quando o valor MUDOU: um painel
+  // que já está na parede com 20 s continua aceitando 20 s (é o valor dele), mas
+  // 29 s digitado hoje é recusado. Validar a faixa em cima do valor preservado
+  // faria o admin não conseguir nem renomear o painel antigo.
+  function lerRitmo(bruto) {
+    var s = String(bruto).trim()
+    if (!/^\d+$/.test(s)) return { erro: 'ritmo_nao_numero' }
+    return { v: parseInt(s, 10) }
+  }
 
   // ---------- ação: listar ----------
   // Devolve os painéis com o token (só admin chega aqui) e os projetos com o
@@ -81,7 +121,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
   if (acao === 'list') {
     var paineis = []
     try {
-      var regs = $app.findRecordsByFilter('bhc_paineis', '', 'nome', 200, 0, {})
+      var regs = $app.findRecordsByFilter('bhc_paineis', '', 'nome', 200, 0)
       for (var i = 0; i < regs.length; i++) {
         var gs = []
         try {
@@ -92,10 +132,12 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
         paineis.push({
           id: regs[i].id,
           nome: regs[i].getString('nome'),
+          // título do cabeçalho da parede; vazio = usa o nome
+          titulo: regs[i].getString('tv_titulo') || regs[i].getString('nome'),
           slug: regs[i].getString('slug'),
           grupos: gs,
           token: regs[i].getString('token'),
-          tv_segundos_slide: regs[i].getInt('tv_segundos_slide') || 20,
+          tv_segundos_slide: regs[i].getInt('tv_segundos_slide') || RITMO_PADRAO,
           tv_blocos: regs[i].getString('tv_blocos') || '',
           ativo: regs[i].getBool('ativo') !== false,
           atualizado_em: regs[i].getString('updated'),
@@ -112,24 +154,26 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     // e .one() provocam panic do Go, que o try/catch do JS não pega (medido em
     // 25/11: a rota devolvia lista com tudo zerado, sem erro visível). Escrita
     // por SQL cru funciona; leitura agregada é sempre por records.
+    // Só as ABERTAS: o que a tela mostra é a fila, e ler 13 mil fechadas para
+    // contá-las não muda nenhuma decisão de painel.
     var porGrupo = {}
+    var semProjetoAbertas = 0
     try {
       var pag = 0
       for (;;) {
         var lote = $app.findRecordsByFilter(
           'bhc_tarefas',
-          'removida != true',
+          'aberta = true && removida != true',
           'id',
           500,
           pag * 500,
-          {},
         )
         for (var il = 0; il < lote.length; il++) {
           var g = lote[il].getInt('projeto_group_id')
           var k = String(g)
-          if (!porGrupo[k]) porGrupo[k] = { nome: '', total: 0, abertas: 0 }
-          porGrupo[k].total++
-          if (lote[il].getBool('aberta')) porGrupo[k].abertas++
+          if (!porGrupo[k]) porGrupo[k] = { nome: '', abertas: 0 }
+          porGrupo[k].abertas++
+          if (g === 0) semProjetoAbertas++
           var nmP = lote[il].getString('projeto_nome')
           if (nmP && !porGrupo[k].nome) porGrupo[k].nome = nmP
         }
@@ -142,7 +186,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     }
     var nomesCad = {}
     try {
-      var pj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0, {})
+      var pj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0)
       for (var ip = 0; ip < pj.length; ip++) {
         nomesCad[String(pj[ip].getInt('group_id'))] = pj[ip].getString('nome')
       }
@@ -152,50 +196,64 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     var chaves = Object.keys(porGrupo)
     for (var ic = 0; ic < chaves.length; ic++) {
       var gid = parseInt(chaves[ic], 10)
+      // "Sem projeto" não é projeto: fica fora da lista e a tela informa o
+      // número dele em separado, para o admin saber que existe fila sem grupo.
+      if (gid === 0) continue
       projetos.push({
         group_id: gid,
-        nome:
-          gid === 0
-            ? 'Sem projeto'
-            : nomesCad[chaves[ic]] || porGrupo[chaves[ic]].nome || 'Projeto ' + gid,
+        nome: nomesCad[chaves[ic]] || porGrupo[chaves[ic]].nome || 'Projeto ' + gid,
         abertas: porGrupo[chaves[ic]].abertas,
-        total: porGrupo[chaves[ic]].total,
       })
     }
-    // projeto do cadastro que ainda não tem tarefa aparece com 0 — esconder
-    // faria o checkbox sumir e o painel "perder" o projeto sozinho
-    var ksCad = Object.keys(nomesCad)
-    for (var ik = 0; ik < ksCad.length; ik++) {
-      var existeJa = false
-      for (var ipj = 0; ipj < projetos.length; ipj++) {
-        if (String(projetos[ipj].group_id) === ksCad[ik]) existeJa = true
-      }
-      if (!existeJa) {
-        projetos.push({
-          group_id: parseInt(ksCad[ik], 10),
-          nome: nomesCad[ksCad[ik]] || 'Projeto ' + ksCad[ik],
-          abertas: 0,
-          total: 0,
-        })
-      }
-    }
+    // ORDEM VEM DO DADO: abertas desc, nome como desempate estável
     projetos.sort(function (a, b) {
-      if (a.group_id === 0) return -1
-      if (b.group_id === 0) return 1
       if (b.abertas !== a.abertas) return b.abertas - a.abertas
       return String(a.nome).localeCompare(String(b.nome))
     })
+    var totalComFila = projetos.length
+    var topo = projetos.slice(0, LIMITE_LISTA)
 
-    // blocos vigentes da casa (o que um painel novo herda)
+    // projeto JÁ SALVO num painel que ficou fora do top 10: continua na
+    // resposta, marcado, para a tela mostrar e nunca apagar sem o admin ver
+    var porIdProjeto = {}
+    for (var it2 = 0; it2 < projetos.length; it2++)
+      porIdProjeto[String(projetos[it2].group_id)] = projetos[it2]
+    var foraDoTopo = {}
+    for (var ipn = 0; ipn < paineis.length; ipn++) {
+      for (var igp = 0; igp < paineis[ipn].grupos.length; igp++) {
+        var g2 = paineis[ipn].grupos[igp]
+        if (g2 === 0) continue
+        var noTopo = false
+        for (var it3 = 0; it3 < topo.length; it3++) {
+          if (topo[it3].group_id === g2) noTopo = true
+        }
+        if (!noTopo) {
+          var achado = porIdProjeto[String(g2)]
+          foraDoTopo[String(g2)] = achado
+            ? { group_id: g2, nome: achado.nome, abertas: achado.abertas, no_topo: false }
+            : {
+                group_id: g2,
+                nome: nomesCad[String(g2)] || 'Projeto ' + g2,
+                abertas: 0,
+                no_topo: false,
+              }
+        }
+      }
+    }
+    for (var it4 = 0; it4 < topo.length; it4++) topo[it4].no_topo = true
+    var chavesFora = Object.keys(foraDoTopo)
+    for (var if2 = 0; if2 < chavesFora.length; if2++) topo.push(foraDoTopo[chavesFora[if2]])
+
+    // blocos e ritmo vigentes da casa (o que um painel novo herda)
     var padrao = {
-      segundos_slide: 20,
+      segundos_slide: RITMO_PADRAO,
       blocos: { numeros: true, aging: true, carga: true, serie: true, risco: true },
     }
     try {
-      var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
+      var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0)
       if (cf.length) {
         var sg = cf[0].getInt('tv_segundos_slide')
-        if (sg >= 10) padrao.segundos_slide = Math.min(sg, 600)
+        if (sg >= RITMO_MIN && sg <= RITMO_MAX) padrao.segundos_slide = sg
         var bl = cf[0].getString('tv_blocos')
         if (bl) {
           var obj = JSON.parse(bl)
@@ -210,8 +268,13 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     return e.json(200, {
       ok: true,
       paineis: paineis,
-      projetos: projetos,
+      projetos: topo,
       total_projetos: projetos.length,
+      total_com_fila: totalComFila,
+      sem_projeto_abertas: semProjetoAbertas,
+      limite_lista: LIMITE_LISTA,
+      max_projetos: MAX_PROJETOS,
+      ritmo: { padrao: RITMO_PADRAO, min: RITMO_MIN, max: RITMO_MAX },
       padrao: padrao,
       gerado_em: isoAgora(),
     })
@@ -223,32 +286,92 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     if (nome.length < 2) {
       return e.json(400, { ok: false, mensagem: 'O painel precisa de um nome.' })
     }
-    if (nome.length > 60) {
-      return e.json(400, { ok: false, mensagem: 'O nome do painel vai até 60 caracteres.' })
+    if (nome.length > TITULO_MAX) {
+      return e.json(400, {
+        ok: false,
+        mensagem: 'O nome do painel vai até ' + TITULO_MAX + ' caracteres.',
+      })
     }
+
+    // título do cabeçalho da TV: vazio = usa o nome
+    var titulo = String(
+      corpo.titulo === undefined || corpo.titulo === null ? '' : corpo.titulo,
+    ).trim()
+    if (titulo.length > TITULO_MAX) {
+      return e.json(400, {
+        ok: false,
+        motivo: 'titulo',
+        mensagem:
+          'O título da TV vai até ' +
+          TITULO_MAX +
+          ' caracteres: acima disso o cabeçalho teria que ser cortado na parede.',
+      })
+    }
+    if (!titulo) titulo = nome
+
     var gruposNovos = listaInteiros(corpo.grupos)
     if (!gruposNovos.length) {
       return e.json(400, {
         ok: false,
+        motivo: 'vazio',
         mensagem: 'Marque pelo menos um projeto: um painel vazio não mostra nada.',
       })
     }
-    var segundos = 20
-    if (corpo.segundos_slide !== undefined && corpo.segundos_slide !== null) {
-      var sv = parseInt(String(corpo.segundos_slide), 10)
-      if (isNaN(sv)) {
-        return e.json(400, { ok: false, mensagem: 'segundos_slide precisa ser um número.' })
+    if (gruposNovos.length > MAX_PROJETOS) {
+      return e.json(400, {
+        ok: false,
+        motivo: 'limite',
+        mensagem:
+          'No máximo ' +
+          MAX_PROJETOS +
+          ' projetos por painel: este pedido tem ' +
+          gruposNovos.length +
+          '. Desmarque ' +
+          (gruposNovos.length - MAX_PROJETOS) +
+          ' para salvar.',
+      })
+    }
+
+    var idAlvo = String(corpo.id || '').trim()
+    var reg = null
+    if (idAlvo) {
+      try {
+        reg = $app.findRecordById('bhc_paineis', idAlvo)
+      } catch (errF) {
+        reg = null
       }
-      if (sv < 10) {
+      if (!reg) return e.json(404, { ok: false, mensagem: 'Painel não encontrado.' })
+    }
+
+    // RITMO: o campo ausente PRESERVA o que está gravado (num painel novo, o
+    // padrão de 60 s). É esta regra que impede a edição de um painel antigo
+    // mexer, sem pedir, no ritmo da TV que está na parede.
+    var segundosAtuais = reg ? reg.getInt('tv_segundos_slide') : 0
+    var segundos = segundosAtuais > 0 ? segundosAtuais : RITMO_PADRAO
+    var ritmoEnviado = !(
+      corpo.segundos_slide === undefined ||
+      corpo.segundos_slide === null ||
+      corpo.segundos_slide === ''
+    )
+    if (ritmoEnviado) {
+      var lr = lerRitmo(corpo.segundos_slide)
+      if (lr.erro) {
         return e.json(400, {
           ok: false,
-          mensagem: 'O rodízio precisa de pelo menos 10 segundos por slide.',
+          motivo: 'ritmo',
+          mensagem: 'O rodízio precisa ser um número inteiro em segundos (ex.: 60).',
         })
       }
-      if (sv > 600) {
-        return e.json(400, { ok: false, mensagem: 'O máximo é 600 segundos por slide.' })
+      // valor IGUAL ao gravado passa mesmo fora da faixa nova (painel antigo
+      // de 20 s); valor DIFERENTE precisa respeitar 30..600
+      if (lr.v !== segundosAtuais && (lr.v < RITMO_MIN || lr.v > RITMO_MAX)) {
+        return e.json(400, {
+          ok: false,
+          motivo: 'ritmo',
+          mensagem: 'O rodízio vai de ' + RITMO_MIN + ' a ' + RITMO_MAX + ' segundos por slide.',
+        })
       }
-      segundos = sv
+      segundos = lr.v
     }
 
     // blocos: só aceita os cinco nomes conhecidos; ausente = herda o padrão
@@ -271,21 +394,11 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
       blocosNovos = JSON.stringify(limpo)
     }
 
-    var idAlvo = String(corpo.id || '').trim()
     try {
       var col = $app.findCollectionByNameOrId('bhc_paineis')
-      var reg = null
-      if (idAlvo) {
-        try {
-          reg = $app.findRecordById('bhc_paineis', idAlvo)
-        } catch (errF) {
-          reg = null
-        }
-        if (!reg) return e.json(404, { ok: false, mensagem: 'Painel não encontrado.' })
-      } else {
+      if (!reg) {
         reg = new Record(col)
         reg.set('token', $security.randomString(40))
-        reg.set('tv_segundos_slide', segundos)
         reg.set(
           'tv_blocos',
           blocosNovos ||
@@ -314,6 +427,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
       }
 
       reg.set('nome', nome)
+      reg.set('tv_titulo', titulo)
       reg.set('slug', slug)
       reg.set('grupos', JSON.stringify(gruposNovos))
       reg.set('tv_segundos_slide', segundos)
@@ -333,11 +447,22 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
 
       $app
         .logger()
-        .info('bhc painel salvo', 'id', reg.id, 'nome', nome, 'grupos', gruposNovos.length)
+        .info(
+          'bhc painel salvo',
+          'id',
+          reg.id,
+          'nome',
+          nome,
+          'grupos',
+          gruposNovos.length,
+          'segundos',
+          segundos,
+        )
       return e.json(200, {
         ok: true,
         id: reg.id,
         nome: nome,
+        titulo: titulo,
         slug: slug,
         grupos: gruposNovos,
         token: reg.getString('token'),
@@ -352,14 +477,38 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
   }
 
   // ---------- ação: duplicar ----------
-  // Duplicar leva os grupos e o ritmo, e ganha token NOVO: dois painéis com a
-  // mesma chave seriam um painel só, e revogar um derrubaria o outro.
+  // Duplicar leva os grupos, o ritmo e o título, e ganha token NOVO: dois
+  // painéis com a mesma chave seriam um painel só, e revogar um derrubaria o
+  // outro. O título ganha "(cópia)" para a parede não exibir dois nomes iguais.
   if (acao === 'duplicar') {
     var idDup = String(corpo.id || '').trim()
     if (!idDup) return e.json(400, { ok: false, mensagem: 'Informe o painel a duplicar.' })
     try {
       var orig = $app.findRecordById('bhc_paineis', idDup)
+      var gruposOrig = []
+      try {
+        gruposOrig = listaInteiros(JSON.parse(orig.getString('grupos') || '[]'))
+      } catch (ed) {
+        gruposOrig = []
+      }
+      if (gruposOrig.length > MAX_PROJETOS) {
+        return e.json(400, {
+          ok: false,
+          motivo: 'limite',
+          mensagem:
+            'Este painel tem ' +
+            gruposOrig.length +
+            ' projetos e o máximo é ' +
+            MAX_PROJETOS +
+            '. Reduza antes de duplicar.',
+        })
+      }
       var nomeDup = String(corpo.nome || '').trim() || orig.getString('nome') + ' (cópia)'
+      var tituloDup = String(corpo.titulo || '').trim()
+      if (!tituloDup) {
+        var titOrig = String(orig.getString('tv_titulo') || orig.getString('nome') || 'Painel')
+        tituloDup = (titOrig + ' (cópia)').slice(0, TITULO_MAX)
+      }
       var baseDup = slugDe(nomeDup) || 'painel'
       var slugDup = baseDup
       var t = 1
@@ -375,10 +524,18 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
       }
       var novo = new Record($app.findCollectionByNameOrId('bhc_paineis'))
       novo.set('nome', nomeDup)
+      novo.set('tv_titulo', tituloDup)
       novo.set('slug', slugDup)
       novo.set('grupos', orig.getString('grupos') || '[]')
       novo.set('token', $security.randomString(40))
-      novo.set('tv_segundos_slide', orig.getInt('tv_segundos_slide') || 20)
+      // a cópia nasce dentro da faixa vigente: se o original é um painel antigo
+      // de 20 s, copiar 20 criaria OUTRO painel fora do mínimo, sem ninguém ter
+      // escolhido isso. Original dentro de 30..600 é copiado igual.
+      var sgOrig = orig.getInt('tv_segundos_slide')
+      novo.set(
+        'tv_segundos_slide',
+        sgOrig >= RITMO_MIN && sgOrig <= RITMO_MAX ? sgOrig : RITMO_PADRAO,
+      )
       novo.set('tv_blocos', orig.getString('tv_blocos') || '')
       novo.set('ativo', true)
       $app.save(novo)
@@ -386,6 +543,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
         ok: true,
         id: novo.id,
         nome: nomeDup,
+        titulo: tituloDup,
         slug: slugDup,
         token: novo.getString('token'),
       })
@@ -400,7 +558,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     if (!idDel) return e.json(400, { ok: false, mensagem: 'Informe o painel a apagar.' })
     try {
       var regDel = $app.findRecordById('bhc_paineis', idDel)
-      var totalP = $app.findRecordsByFilter('bhc_paineis', '', '', 200, 0, {}).length
+      var totalP = $app.findRecordsByFilter('bhc_paineis', '', '', 200, 0).length
       if (totalP <= 1) {
         return e.json(400, {
           ok: false,

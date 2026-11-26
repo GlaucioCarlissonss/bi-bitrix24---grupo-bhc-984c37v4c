@@ -31,8 +31,13 @@ const LIMITE_FALHAS = 3
 const IDADE_MAXIMA_MS = CICLO_MS * LIMITE_FALHAS
 const FRESCO_MS = 40 * 60 * 1000
 const RETOMADA_MS = 60000
-const SEGUNDOS_PADRAO = 20
-const SEGUNDOS_MINIMO = 10
+const SEGUNDOS_PADRAO = 60
+/* Piso de SEGURANÇA desta tela, não o piso de produto: 30 s é a regra de quem
+   SALVA o painel (servidor, tarefa de 25/11). A parede que já está ligada com
+   20 s não pode acelerar sozinha só porque esta tela foi publicada — o valor
+   que veio do servidor é respeitado. Aqui o 5 s só evita rodízio instantâneo
+   com dado corrompido. */
+const SEGUNDOS_MINIMO = 5
 const TZ = 'America/Sao_Paulo'
 
 type Bloco = 'numeros' | 'aging' | 'carga' | 'serie' | 'risco'
@@ -47,7 +52,7 @@ type Numeros = {
 }
 type Manifesto = {
   ok: boolean
-  painel: { id: string; nome: string; slug: string }
+  painel: { id: string; nome: string; titulo?: string; slug: string }
   segundos_slide: number
   blocos: Record<Bloco, boolean>
   coletado_em: string | null
@@ -56,7 +61,7 @@ type Manifesto = {
 }
 type Agregados = {
   ok: boolean
-  painel: { id: string; nome: string; slug: string }
+  painel: { id: string; nome: string; titulo?: string; slug: string }
   coletado_em: string | null
   slide: string
   slide_nome: string
@@ -103,6 +108,26 @@ function durCurta(ms: number): string {
 }
 function fs(vh: number, minRem: number, maxRem: number): string {
   return `clamp(${minRem}rem, ${vh}vh, ${maxRem}rem)`
+}
+/* TÍTULO DO PAINEL: "cabe inteiro na TV" é requisito, então a fonte cede
+   espaço em vez de o texto ser cortado. Até 18 caracteres o título fica MAIOR
+   que o cabeçalho antigo; a partir daí ele desce por degraus, e o menor degrau
+   ainda é maior que a linha pequena de antes. Nada de `truncate` no título: o
+   texto quebra em duas linhas se precisar, nunca vira "Painel da pare…". */
+function tamanhoTitulo(texto: string): string {
+  const n = (texto || '').length
+  if (n <= 18) return fs(4.4, 1.6, 3)
+  if (n <= 28) return fs(3.9, 1.45, 2.6)
+  if (n <= 40) return fs(3.3, 1.3, 2.2)
+  if (n <= 52) return fs(2.9, 1.15, 1.9)
+  return fs(2.5, 1.05, 1.7)
+}
+/* "0:42" — contagem para a próxima leitura. Zero é "lendo agora": não inventa
+   número negativo nem some com o contador quando ele chega em zero. */
+function contarParaBaixo(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000))
+  const m = Math.floor(s / 60)
+  return `${m}:${String(s % 60).padStart(2, '0')}`
 }
 
 const VERMELHO = '#ef4444'
@@ -192,6 +217,9 @@ export default function Tv() {
   const [motivoTexto, setMotivoTexto] = useState('')
   const [aoVivo, setAoVivo] = useState(false)
   const [agora, setAgora] = useState(Date.now())
+  /* Quando a PRÓXIMA leitura está marcada. O cabeçalho conta para trás a partir
+     daqui: contador que só soma "há Ns" não diz quando o dado vai chegar. */
+  const [proximaEm, setProximaEm] = useState<number | null>(null)
   const [indice, setIndice] = useState(0)
   const [pausa, setPausa] = useState<'nenhuma' | 'manual' | 'explicita'>('nenhuma')
 
@@ -216,8 +244,10 @@ export default function Tv() {
 
   const agendar = useCallback((ms: number) => {
     if (timer.current) window.clearTimeout(timer.current)
+    setProximaEm(Date.now() + ms)
     timer.current = window.setTimeout(() => {
       timer.current = null
+      setProximaEm(null)
       cicloRef.current()
     }, ms)
   }, [])
@@ -337,8 +367,10 @@ export default function Tv() {
       return
     }
     if (timer.current) window.clearTimeout(timer.current)
+    setProximaEm(Date.now() + RECARGA_POR_EVENTO_MS)
     timer.current = window.setTimeout(() => {
       timer.current = null
+      setProximaEm(null)
       cicloRef.current()
     }, RECARGA_POR_EVENTO_MS)
   }, [])
@@ -451,7 +483,11 @@ export default function Tv() {
   const horaColeta = horaMin(dados?.coletado_em)
   const ehGeral = atual?.tipo !== 'projeto'
   const semTarefasNoRecorte = !!dados && !dados.vazio && (dados.total_recorte ?? 0) === 0
-  const painelNome = manifesto?.painel?.nome || 'Painel'
+  /* Título do cabeçalho: vem do painel (tv_titulo) e NÃO muda com o slide. O
+     fallback em cascata cobre a primeira leitura (antes do manifesto) e painel
+     antigo sem o campo. */
+  const painelTitulo =
+    manifesto?.painel?.titulo || dados?.painel?.titulo || manifesto?.painel?.nome || 'Painel'
   const gruposNoSlide = dados?.grupos?.length ?? 0
 
   return (
@@ -477,81 +513,90 @@ export default function Tv() {
         </div>
       ) : null}
 
-      <header className="flex shrink-0 items-end justify-between gap-6 px-[1.2vw] pb-[0.7vh] pt-[1vh]">
-        <div className="min-w-0">
-          <div
-            className="truncate font-semibold uppercase text-slate-500"
-            style={{ fontSize: fs(1.5, 0.7, 1.1), letterSpacing: '0.14em' }}
-          >
-            {painelNome} · {ehGeral ? 'visão geral' : 'projeto'}
-            {ehGeral && gruposNoSlide > 0 ? ` · ${gruposNoSlide} projeto(s)` : ''}
-          </div>
-          <div className="mt-[0.3vh] flex min-w-0 items-baseline gap-[0.8vw]">
-            <div className="min-w-0 truncate font-bold" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
-              {!dados
-                ? 'Lendo o painel…'
-                : dados.vazio
-                  ? 'Aguardando a primeira coleta'
-                  : ehGeral
-                    ? `${n?.abertas ?? 0} tarefas em aberto`
-                    : dados.slide_nome}
-            </div>
-            {dados && !dados.vazio && !ehGeral ? (
-              <div
-                className="shrink-0 font-semibold text-slate-300"
-                style={{ fontSize: fs(2.2, 0.9, 1.5) }}
-              >
-                {n?.abertas ?? 0} em aberto
-              </div>
-            ) : null}
-          </div>
-        </div>
+      {/* CABEÇALHO FIXO — é o PAINEL, não o slide: título, hora e a contagem
+          para a próxima leitura continuam idênticos enquanto o slide troca. O
+          nome do projeto desceu para dentro do slide (quem muda é o slide). */}
+      <header className="flex shrink-0 items-start justify-between gap-[1.5vw] px-[1.2vw] pb-[0.4vh] pt-[1vh]">
+        <h1
+          className="min-w-0 flex-1 font-bold leading-[1.04] text-white"
+          style={{ fontSize: tamanhoTitulo(painelTitulo) }}
+          title={painelTitulo}
+        >
+          {painelTitulo}
+        </h1>
         <div className="shrink-0 text-right">
-          <div className="font-bold tabular-nums" style={{ fontSize: fs(3.4, 1.3, 2.4) }}>
+          <div
+            className="font-bold leading-none tabular-nums"
+            style={{ fontSize: fs(3.4, 1.3, 2.4) }}
+          >
             {new Date(agora).toLocaleTimeString('pt-BR', { timeZone: TZ })}
           </div>
-          <div className="flex items-center justify-end gap-2">
-            {/* o selo fala da IDADE DO DADO, e a trava vence o frescor: um slide
-                que parou de ler não pode dizer "ao vivo" sob a faixa vermelha */}
-            <span
-              className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 font-bold uppercase"
-              style={{
-                fontSize: fs(1.45, 0.68, 1.05),
-                letterSpacing: '0.05em',
-                color: travada ? '#ffffff' : '#0b1220',
-                backgroundColor: travada
-                  ? VERMELHO
-                  : !dados
-                    ? '#94a3b8'
-                    : dadoFresco
-                      ? VERDE
-                      : AMBAR,
-              }}
-              title={
-                travada
-                  ? 'Esta tela parou de ler: o número é o último que chegou'
-                  : dados
-                    ? `Última coleta: ${horaColeta} (${durCurta(idadeDado || 0)} atrás) · leitura desta tela: ${durCurta(idadeLeitura || 0)} atrás`
-                    : 'Aguardando a primeira leitura'
-              }
-            >
-              {travada
-                ? 'sem atualizar'
-                : !dados
-                  ? 'lendo'
-                  : dadoFresco
-                    ? 'ao vivo'
-                    : `dado de ${horaColeta}`}
-            </span>
-            <span
-              className="truncate font-medium text-slate-400"
-              style={{ fontSize: fs(1.5, 0.7, 1.1) }}
-            >
-              lido há {lidoEm === null ? '—' : durCurta(idadeLeitura || 0)}
-            </span>
+          <div
+            className="mt-[0.4vh] font-semibold tabular-nums text-slate-300"
+            style={{ fontSize: fs(2.1, 0.95, 1.45) }}
+          >
+            {proximaEm === null
+              ? 'lendo agora'
+              : `próxima leitura em ${contarParaBaixo(proximaEm - agora)}`}
           </div>
         </div>
       </header>
+
+      {/* abaixo do cabeçalho: a permanência do slide e o estado da leitura.
+          A permanência muda só quando o admin salva outro ritmo — e é o que
+          explica por que o slide ainda não trocou. */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-[1.2vw] gap-y-[0.3vh] px-[1.2vw] pb-[0.6vh]">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-[1vw]">
+          <span
+            className="whitespace-nowrap font-bold uppercase text-slate-300"
+            style={{ fontSize: fs(2, 0.9, 1.4), letterSpacing: '0.06em' }}
+          >
+            {segundos}s por slide
+          </span>
+          <span
+            className="whitespace-nowrap font-medium text-slate-500"
+            style={{ fontSize: fs(1.9, 0.85, 1.3) }}
+          >
+            {ehGeral
+              ? `${gruposNoSlide} projeto(s) neste painel`
+              : `${indice + 1} de ${slides.length}`}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          {/* o selo fala da IDADE DO DADO, e a trava vence o frescor: um slide
+              que parou de ler não pode dizer "ao vivo" sob a faixa vermelha */}
+          <span
+            className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 font-bold uppercase"
+            style={{
+              fontSize: fs(1.75, 0.75, 1.15),
+              letterSpacing: '0.05em',
+              color: travada ? '#ffffff' : '#0b1220',
+              backgroundColor: travada ? VERMELHO : !dados ? '#94a3b8' : dadoFresco ? VERDE : AMBAR,
+            }}
+            title={
+              travada
+                ? 'Esta tela parou de ler: o número é o último que chegou'
+                : dados
+                  ? `Última coleta: ${horaColeta} (${durCurta(idadeDado || 0)} atrás) · leitura desta tela: ${durCurta(idadeLeitura || 0)} atrás`
+                  : 'Aguardando a primeira leitura'
+            }
+          >
+            {travada
+              ? 'sem atualizar'
+              : !dados
+                ? 'lendo'
+                : dadoFresco
+                  ? 'ao vivo'
+                  : `dado de ${horaColeta}`}
+          </span>
+          <span
+            className="truncate font-medium text-slate-400"
+            style={{ fontSize: fs(1.8, 0.8, 1.2) }}
+          >
+            lido há {lidoEm === null ? '—' : durCurta(idadeLeitura || 0)}
+          </span>
+        </div>
+      </div>
 
       {/* pb extra: o selo fixo "Criado com o Skip" ocupa 36 px no canto inferior
           direito; a faixa dele é reservada em vez de escondida */}
@@ -559,6 +604,26 @@ export default function Tv() {
         className="flex min-h-0 flex-1 flex-col gap-[0.9vh] px-[1.2vw]"
         style={{ paddingBottom: 'calc(1vh + 2.6rem)' }}
       >
+        {/* NOME DO SLIDE — dentro do slide, porque é o que muda no rodízio.
+            Na visão geral é a fila somada; num projeto, o nome dele. */}
+        {dados && !dados.vazio && !semTarefasNoRecorte ? (
+          <div className="flex min-w-0 shrink-0 items-baseline gap-[0.9vw]">
+            <span
+              className="min-w-0 truncate font-bold text-slate-100"
+              style={{ fontSize: fs(3.1, 1.25, 2.2) }}
+              title={ehGeral ? 'Visão geral' : dados.slide_nome}
+            >
+              {ehGeral ? 'Visão geral' : dados.slide_nome}
+            </span>
+            <span
+              className="shrink-0 font-semibold tabular-nums text-slate-300"
+              style={{ fontSize: fs(2.6, 1.05, 1.9) }}
+            >
+              {n?.abertas ?? 0} em aberto
+            </span>
+          </div>
+        ) : null}
+
         {!dados ? (
           <div className="flex min-h-0 flex-1 items-center justify-center">
             <div className="text-center">

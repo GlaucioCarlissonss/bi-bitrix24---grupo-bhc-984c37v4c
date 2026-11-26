@@ -33,6 +33,8 @@ import { Secao, Vazio } from '@/components/bi/pecas'
 type Painel = {
   id: string
   nome: string
+  /** texto do cabeçalho da TV; separado do nome interno da lista */
+  titulo?: string
   slug: string
   grupos: number[]
   token: string
@@ -40,14 +42,39 @@ type Painel = {
   tv_blocos: string
   ativo: boolean
 }
-type Projeto = { group_id: number; nome: string; abertas: number; total: number }
+type Projeto = {
+  group_id: number
+  nome: string
+  abertas: number
+  /** true = está entre os 10 maiores; false = só aparece porque já está no painel */
+  no_topo?: boolean
+  total?: number
+}
 type Resposta = {
   ok: boolean
   paineis: Painel[]
   projetos: Projeto[]
   total_projetos: number
+  total_com_fila?: number
+  sem_projeto_abertas?: number
+  limite_lista?: number
+  max_projetos?: number
+  ritmo?: { padrao: number; min: number; max: number }
   padrao: { segundos_slide: number; blocos: Record<string, boolean> }
 }
+
+/* Limites de produto, iguais aos da rota /backend/v1/bhc-paineis. Duplicados
+   aqui de propósito: a tela precisa travar o 6º antes de o pedido sair, e o
+   servidor precisa recusar mesmo que a tela mude. Os dois lados concordam. */
+/* A lista oferece SÓ os 10 projetos com mais abertas, em ordem decrescente —
+   o corte é do servidor, e aqui só se fatia o que veio. Ordem fixa no código
+   ficaria errada no dia em que a fila de um projeto crescer. */
+const LIMITE_LISTA = 10
+const MAX_PROJETOS = 5
+const RITMO_MIN = 30
+const RITMO_MAX = 600
+const RITMO_PADRAO = 60
+const TITULO_MAX = 60
 
 const BLOCOS = [
   { chave: 'numeros', nome: 'Os cinco números' },
@@ -196,6 +223,7 @@ export default function Paineis() {
           painel={editando === 'novo' ? null : editando}
           projetos={dados?.projetos || []}
           padrao={dados?.padrao}
+          semProjeto={dados?.sem_projeto_abertas}
           onFechar={() => setEditando(null)}
           onSalvo={async (msg) => {
             setEditando(null)
@@ -264,13 +292,28 @@ function CartaoPainel({
               </span>
             ) : null}
             <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600">
-              {painel.grupos.length} projeto(s) · {abertas} em aberto
+              {painel.grupos.length} de {MAX_PROJETOS} projetos · {abertas} em aberto
             </span>
-            <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600">
+            <span
+              className={
+                painel.tv_segundos_slide < RITMO_MIN
+                  ? 'rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-amber-800'
+                  : 'rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-slate-600'
+              }
+              title={
+                painel.tv_segundos_slide < RITMO_MIN
+                  ? `Salvo antes do mínimo de ${RITMO_MIN}s. Continua assim na TV até você salvar outro valor.`
+                  : undefined
+              }
+            >
               {painel.tv_segundos_slide}s por slide
             </span>
           </div>
-          <p className="mt-1 truncate text-[11px] text-muted-foreground">
+          <p className="mt-1 truncate text-[11px] text-slate-700">
+            <span className="font-medium text-slate-500">título na TV:</span>{' '}
+            {painel.titulo || painel.nome}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
             {nomes.join(' · ')}
             {painel.grupos.length > 4 ? ` · +${painel.grupos.length - 4}` : ''}
           </p>
@@ -371,20 +414,27 @@ function EditorPainel({
   painel,
   projetos,
   padrao,
+  semProjeto,
   onFechar,
   onSalvo,
 }: {
   painel: Painel | null
   projetos: Projeto[]
   padrao?: { segundos_slide: number; blocos: Record<string, boolean> }
+  semProjeto?: number
   onFechar: () => void
   onSalvo: (msg: string) => void
 }) {
   const [nome, setNome] = useState(painel?.nome || '')
   const [grupos, setGrupos] = useState<number[]>(painel?.grupos || [])
+  /* Ritmo: o do painel, senão o da casa (60 por padrão). NÃO normalizo para a
+     faixa 30..600 aqui — um painel antigo de 20 s precisa continuar mostrando
+     20 s, e o servidor aceita esse valor porque não mudou. Quem digitar outro
+     número fica preso na faixa. */
   const [segundos, setSegundos] = useState(
-    painel?.tv_segundos_slide || padrao?.segundos_slide || 20,
+    painel?.tv_segundos_slide || padrao?.segundos_slide || RITMO_PADRAO,
   )
+  const [titulo, setTitulo] = useState(painel?.titulo || painel?.nome || '')
   const [blocos, setBlocos] = useState<Record<string, boolean>>(() => {
     const inicial: Record<string, boolean> = {
       numeros: true,
@@ -410,18 +460,29 @@ function EditorPainel({
   const [salvando, setSalvando] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
 
-  const total = projetos.length
+  /* A LISTA é só os 10 maiores (o servidor já corta). O que a busca filtra é
+     esse conjunto — não a base inteira: oferecer projeto que não está entre os
+     dez maiores encheria a tela de opção que a gestão não pediu. */
+  const total = Math.min(projetos.length, LIMITE_LISTA)
+  const topo = useMemo(() => projetos.slice(0, LIMITE_LISTA), [projetos])
   const filtrados = useMemo(() => {
     const q = busca.trim().toLowerCase()
-    if (!q) return projetos
-    return projetos.filter(
-      (p) => p.nome.toLowerCase().includes(q) || String(p.group_id).includes(q),
-    )
-  }, [projetos, busca])
+    if (!q) return topo
+    return topo.filter((p) => p.nome.toLowerCase().includes(q) || String(p.group_id).includes(q))
+  }, [topo, busca])
   const marcadosNoFiltro = filtrados.filter((p) => grupos.includes(p.group_id)).length
+  const cheio = grupos.length >= MAX_PROJETOS
 
+  /* O 6º fica TRAVADO, não some: desmarcado e desabilitado, com o motivo à
+     vista. Um checkbox que desaparece faz o admin achar que o projeto não
+     existe; travado, ele entende que o limite é a regra. Desmarcar é sempre
+     permitido — o limite vale para o que fica marcado. */
   function alternar(gid: number) {
-    setGrupos((atual) => (atual.includes(gid) ? atual.filter((g) => g !== gid) : [...atual, gid]))
+    setGrupos((atual) => {
+      if (atual.includes(gid)) return atual.filter((g) => g !== gid)
+      if (atual.length >= MAX_PROJETOS) return atual
+      return [...atual, gid]
+    })
   }
 
   const algumBloco = BLOCOS.some((b) => blocos[b.chave])
@@ -436,6 +497,7 @@ function EditorPainel({
           action: 'salvar',
           id: painel?.id || '',
           nome: nome.trim(),
+          titulo: titulo.trim(),
           grupos,
           segundos_slide: segundos,
           blocos,
@@ -477,7 +539,7 @@ function EditorPainel({
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[180px] flex-1">
             <label htmlFor="nome-painel" className="text-[11px] font-medium text-slate-600">
-              Nome do painel
+              Nome do painel (lista interna)
             </label>
             <input
               id="nome-painel"
@@ -487,6 +549,23 @@ function EditorPainel({
               className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
             />
           </div>
+          <div className="min-w-[220px] flex-1">
+            <label htmlFor="titulo-painel" className="text-[11px] font-medium text-slate-600">
+              Título na TV (cabeçalho)
+            </label>
+            <input
+              id="titulo-painel"
+              value={titulo}
+              maxLength={TITULO_MAX}
+              onChange={(e) => setTitulo(e.target.value)}
+              placeholder="Ex.: Grupo BHC · Gestão à vista"
+              className="mt-1 block w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+            />
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              Até {TITULO_MAX} caracteres. Fica fixo no topo da TV e é igual em todos os slides —
+              vazio usa o nome acima. Títulos longos diminuem a fonte em vez de serem cortados.
+            </p>
+          </div>
           <div>
             <label htmlFor="seg-painel" className="text-[11px] font-medium text-slate-600">
               Segundos por slide
@@ -494,13 +573,19 @@ function EditorPainel({
             <input
               id="seg-painel"
               type="number"
-              min={10}
-              max={600}
+              min={RITMO_MIN}
+              max={RITMO_MAX}
               step={5}
               value={segundos}
               onChange={(e) => setSegundos(Number(e.target.value))}
               className="mt-1 block w-24 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm tabular-nums"
             />
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              De {RITMO_MIN} a {RITMO_MAX} s. Padrão {RITMO_PADRAO} s.
+              {painel && painel.tv_segundos_slide < RITMO_MIN
+                ? ` Este painel está salvo com ${painel.tv_segundos_slide} s e continua assim até você mudar.`
+                : ''}
+            </p>
           </div>
         </div>
 
@@ -509,10 +594,26 @@ function EditorPainel({
             <label htmlFor="busca-proj" className="text-[11px] font-medium text-slate-600">
               Projetos neste painel
             </label>
-            <span className="text-[11px] font-semibold tabular-nums text-slate-700">
-              {grupos.length} de {total} marcados
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={
+                  cheio
+                    ? 'text-[11px] font-bold tabular-nums text-amber-800'
+                    : 'text-[11px] font-semibold tabular-nums text-slate-700'
+                }
+              >
+                {grupos.length} de {total} marcados
+              </span>
+              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+                máximo {MAX_PROJETOS}
+              </span>
+            </div>
           </div>
+          <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+            A lista traz os {LIMITE_LISTA} projetos com mais chamadas em aberto, do maior para o
+            menor. “Sem projeto” (tarefa sem grupo no Bitrix) não entra na conta — são{' '}
+            {semProjeto ?? 0} abertas sem grupo hoje.
+          </p>
           <div className="relative mt-1">
             <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
             <input
@@ -535,23 +636,56 @@ function EditorPainel({
                 Nenhum projeto com esse nome.
               </p>
             ) : (
-              filtrados.map((p) => (
-                <label
-                  key={p.group_id}
-                  className="flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50"
-                >
-                  <input
-                    type="checkbox"
-                    checked={grupos.includes(p.group_id)}
-                    onChange={() => alternar(p.group_id)}
-                    className="h-4 w-4 shrink-0"
-                  />
-                  <span className="min-w-0 flex-1 truncate text-xs">{p.nome}</span>
-                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                    {p.group_id} · {p.abertas} abertas
-                  </span>
-                </label>
-              ))
+              filtrados.map((p) => {
+                const marcado = grupos.includes(p.group_id)
+                // TRAVADO = desmarcado e a lista está cheia. O motivo fica no
+                // próprio item: "no máximo 5 projetos".
+                const travado = !marcado && cheio
+                const foraDoTopo = p.no_topo === false
+                return (
+                  <label
+                    key={p.group_id}
+                    htmlFor={`proj-${p.group_id}`}
+                    className={
+                      travado
+                        ? 'flex cursor-not-allowed items-center gap-2 bg-slate-50/60 px-3 py-1.5 opacity-60'
+                        : 'flex cursor-pointer items-center gap-2 px-3 py-1.5 hover:bg-slate-50'
+                    }
+                  >
+                    <input
+                      id={`proj-${p.group_id}`}
+                      type="checkbox"
+                      checked={marcado}
+                      disabled={travado}
+                      onChange={() => alternar(p.group_id)}
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span
+                      className={
+                        foraDoTopo
+                          ? 'min-w-0 flex-1 truncate text-xs italic text-slate-500'
+                          : 'min-w-0 flex-1 truncate text-xs'
+                      }
+                      title={p.nome}
+                    >
+                      {p.nome}
+                    </span>
+                    {foraDoTopo ? (
+                      <span className="shrink-0 rounded border border-amber-300 bg-amber-50 px-1 py-0.5 text-[9px] font-medium text-amber-800">
+                        fora dos 10 maiores
+                      </span>
+                    ) : null}
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                      {p.group_id} · {p.abertas} abertas
+                    </span>
+                    {travado ? (
+                      <span className="shrink-0 rounded border border-slate-300 bg-white px-1 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-slate-600">
+                        no máximo {MAX_PROJETOS} projetos
+                      </span>
+                    ) : null}
+                  </label>
+                )
+              })
             )}
           </div>
         </div>
@@ -592,8 +726,12 @@ function EditorPainel({
               salvando ||
               nome.trim().length < 2 ||
               grupos.length === 0 ||
+              grupos.length > MAX_PROJETOS ||
               !algumBloco ||
-              segundos < 10
+              // valor já salvo fora da faixa passa (painel antigo de 20 s);
+              // valor DIFERENTE tem que respeitar 30..600
+              (segundos !== (painel?.tv_segundos_slide ?? segundos) &&
+                (segundos < RITMO_MIN || segundos > RITMO_MAX))
             }
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-60"
           >

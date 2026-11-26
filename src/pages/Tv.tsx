@@ -1555,6 +1555,86 @@ function Legenda({ esquerda, direita }: { esquerda: string; direita?: string }) 
   )
 }
 
+/* EIXO DE DATAS DO GANTT (26/11/2026)
+   Desenha a régua temporal acima das barras: meses em cima, dias embaixo.
+   As posições são calculadas a partir de `janela_de`/`janela_ate` — a MESMA
+   janela que o servidor usa para posicionar as barras — então o rótulo cai
+   debaixo do trecho certo. Marca de 5 em 5 dias: 1, 5, 10, 15, 20, 25, que é
+   o suficiente para ler sem virar textura numa parede. */
+const MESES_CURTOS = [
+  'jan',
+  'fev',
+  'mar',
+  'abr',
+  'mai',
+  'jun',
+  'jul',
+  'ago',
+  'set',
+  'out',
+  'nov',
+  'dez',
+]
+
+function EixoDeDatas({ de, ate }: { de: number; ate: number }) {
+  if (!de || !ate || ate <= de) return null
+  const janela = ate - de
+  const marcas: { pos: number; dia: number; mes: number }[] = []
+  const passo = 5 * 86400000
+  let t = Math.ceil(de / passo) * passo
+  for (let i = 0; i < 60 && t <= ate; i++) {
+    const d = new Date(t)
+    marcas.push({ pos: ((t - de) / janela) * 100, dia: d.getUTCDate(), mes: d.getUTCMonth() })
+    t += passo
+  }
+  // troca de mês: rótulo do mês ancorado no primeiro dia daquele mês na janela
+  const meses: { pos: number; nome: string }[] = []
+  const primeiro = new Date(de)
+  let cursor = Date.UTC(primeiro.getUTCFullYear(), primeiro.getUTCMonth() + 1, 1)
+  for (let i = 0; i < 24 && cursor <= ate; i++) {
+    if (cursor >= de) {
+      const d = new Date(cursor)
+      meses.push({
+        pos: ((cursor - de) / janela) * 100,
+        nome: MESES_CURTOS[d.getUTCMonth()] + '/' + String(d.getUTCFullYear()).slice(2),
+      })
+    }
+    const d2 = new Date(cursor)
+    cursor = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth() + 1, 1)
+  }
+  return (
+    <div className="flex shrink-0 flex-col" style={{ marginLeft: '30%', paddingRight: '6vw' }}>
+      <div className="relative w-full" style={{ height: '1.9vh' }}>
+        {meses.map((m) => (
+          <span
+            key={`mes-${m.pos}-${m.nome}`}
+            className="absolute font-bold uppercase text-slate-400"
+            style={{ left: `${m.pos}%`, fontSize: fs(1.55, 0.62, 1.05), letterSpacing: '0.06em' }}
+          >
+            {m.nome}
+          </span>
+        ))}
+      </div>
+      <div className="relative w-full" style={{ height: '1.7vh', borderLeft: '1px solid #334155' }}>
+        <div className="absolute inset-x-0 bottom-0" style={{ borderTop: '1px solid #334155' }} />
+        {marcas.map((m) => (
+          <span
+            key={`d-${m.pos}-${m.dia}`}
+            className="absolute bottom-0 font-semibold tabular-nums text-slate-500"
+            style={{
+              left: `${m.pos}%`,
+              fontSize: fs(1.35, 0.56, 0.95),
+              transform: 'translateX(-50%)',
+            }}
+          >
+            {m.dia}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function GanttSlide({ dados }: { dados: Agregados }) {
   /* fsTitulo DESTE componente. Ele existia só no KanbanSlide (linha ~1614),
      e o Gantt o usava fora de escopo — quinto ReferenceError seguido, mesma
@@ -1590,6 +1670,13 @@ function GanttSlide({ dados }: { dados: Agregados }) {
               : ''
         }
       />
+      {/* EIXO DE DATAS — pedido do Glaucio (26/11/2026): a parede mostrava as
+          barras e a linha do "hoje", mas ninguém sabia a que dia cada trecho
+          correspondia. Agora há uma régua fixa acima da lista: meses na linha
+          de cima e o dia 1/5/10/15/20/25 na de baixo, nas MESMAS proporções da
+          janela das barras (inicio_ms..fim_ms), então o rótulo cai exatamente
+          debaixo da posição que representa. */}
+      <EixoDeDatas de={g.janela_de} ate={g.janela_ate} />
       <Rolagem className="flex-1" versao={g.itens.length + g.restantes} gap="0.25vh">
         {g.itens.map((it) => {
           const largura = Math.max(0.6, ((it.fim_ms - it.inicio_ms) / janela) * 100)

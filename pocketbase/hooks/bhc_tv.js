@@ -1755,9 +1755,12 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         porStatus[rot]++
         var chaveR = String(t.rid)
         if (!porResp[chaveR])
-          porResp[chaveR] = { nome: t.rnome || 'Sem responsável', total: 0, vencidas: 0 }
-        porResp[chaveR].total++
-        if (t.pz !== null && t.pz < agora) porResp[chaveR].vencidas++
+          porResp[chaveR] = { nome: t.rnome || '', total: 0, vencidas: 0 }
+        // O NOME VEM DE QUALQUER TAREFA, NAO DA PRIMEIRA (bug 26/11: a primeira
+        // tarefa do responsavel costuma chegar sem responsavel_nome, e o card
+        // inteiro virava "Sem responsavel" mesmo com 118 tarefas do Dayvson).
+        if (t.rnome && !porResp[chaveR].nome) porResp[chaveR].nome = t.rnome
+        porResp[chaveR].total++        if (t.pz !== null && t.pz < agora) porResp[chaveR].vencidas++
       }
       var status = []
       var chavesS = Object.keys(porStatus)

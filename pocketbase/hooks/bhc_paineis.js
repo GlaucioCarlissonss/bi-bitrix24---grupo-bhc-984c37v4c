@@ -169,7 +169,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
           tv_titulo: reg.getString('tv_titulo'),
           grupos: grpsLimpos,
           templates: tpls,
-          ritmo: reg.getInt('ritmo') || RITMO_PADRAO,
+          ritmo: reg.getInt('tv_segundos_slide') || RITMO_PADRAO,
           tela_privada: reg.getBool('tela_privada') === true,
           token: reg.getString('token'),
           criado: reg.getString('created'),
@@ -281,10 +281,20 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
       var col = $app.findCollectionByNameOrId('bhc_paineis')
       reg = new Record(col)
       reg.set('token', $security.randomString(40))
+      // DEFEITO CORRIGIDO (26/11/2026): 'ativo' nascia falso, e a rota da TV
+      // respondia "Este painel foi desativado" no link recem-criado. Painel novo
+      // e criado para ir ao ar — nasce ativo. Quem quiser desligar, desliga.
+      reg.set('ativo', true)
+      // slug livre: obrigatorio no indice unico, nao pode repetir
+      try {
+        reg.set('slug', 'p' + $security.randomString(10).toLowerCase())
+      } catch (xSlug) {}
     }
 
     // ritmo: preserva o gravado quando o corpo não manda; senão valida a faixa
-    var ritmoFinal = reg.getInt('ritmo') || RITMO_PADRAO
+    // CAMPO REAL: 'tv_segundos_slide' (criado na migracao 0017). Nao existe
+    // campo 'ritmo' na colecao — gravar nele derrubava o save do painel.
+    var ritmoFinal = reg.getInt('tv_segundos_slide') || RITMO_PADRAO
     if (corpo.ritmo !== undefined && corpo.ritmo !== null && String(corpo.ritmo) !== '') {
       var rNum = parseInt(String(corpo.ritmo).replace(/[^0-9]/g, ''), 10)
       if (isNaN(rNum)) rNum = RITMO_PADRAO
@@ -301,7 +311,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     reg.set('nome', nomeNovo)
     reg.set('grupos', JSON.stringify(gruposNovos))
     reg.set('templates', JSON.stringify(templatesNovos))
-    reg.set('ritmo', ritmoFinal)
+    reg.set('tv_segundos_slide', ritmoFinal)
     reg.set('tela_privada', privadaFinal)
     var tituloNovo = String(corpo.tv_titulo || '').trim()
     reg.set('tv_titulo', tituloNovo.slice(0, TITULO_MAX))
@@ -354,7 +364,7 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     novo.set('tv_titulo', orig.getString('tv_titulo'))
     novo.set('grupos', orig.getString('grupos') || '[]')
     novo.set('templates', orig.getString('templates') || '{}')
-    novo.set('ritmo', orig.getInt('ritmo') || RITMO_PADRAO)
+    novo.set('tv_segundos_slide', orig.getInt('tv_segundos_slide') || RITMO_PADRAO)
     novo.set('tela_privada', orig.getBool('tela_privada') === true)
     novo.set('token', $security.randomString(40))
     try {

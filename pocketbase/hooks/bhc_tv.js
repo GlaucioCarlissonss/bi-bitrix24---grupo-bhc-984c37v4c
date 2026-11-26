@@ -505,12 +505,25 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
   }
 
+  /* `v77`: a assinatura do cache precisa mudar quando a FONTE muda. A série
+   semanal passou a vir da coleção bhc_serie_semana (26/11/2026) e, sem um
+   marcador novo aqui, a TV continuava servindo o cache antigo — com a série
+   vazia — por 30 s a cada leitura, indefinidamente. */
+  var versaoSerie = 0
+  try {
+    var amostraSerie = $app.findRecordsByFilter('bhc_serie_semana', '', '-updated', 1, 0)
+    if (amostraSerie.length) versaoSerie = msDe(amostraSerie[0].getString('updated')) || 0
+  } catch (errVs) {
+    versaoSerie = 0
+  }
   var assinatura =
     grupos.join(',') +
-    '|v76|' +
+    '|v77|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
-    (telaPrivada ? '1' : '0')
+    (telaPrivada ? '1' : '0') +
+    '|s' +
+    versaoSerie
   function pedidoDeAssinatura(mapa, gs) {
     var out = []
     for (var i = 0; i < gs.length; i++)

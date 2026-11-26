@@ -19,18 +19,59 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     grafico: { nome: 'Status e carga', titulos: false },
     lista_escada: { nome: 'Lista dos mais antigos', titulos: true },
   }
-  var ORDEM_TEMPLATES = ['resumo', 'gantt', 'kanban_prazo', 'kanban_basico', 'grafico', 'lista_escada']
+  var ORDEM_TEMPLATES = [
+    'resumo',
+    'gantt',
+    'kanban_prazo',
+    'kanban_basico',
+    'grafico',
+    'lista_escada',
+  ]
 
   var PALAVRAS_SEGURAS = {}
-  ;('acompanhar enviar verificar revisar conferir atualizar alimentar marcar levantar levantamento validar validacao relatorio relatorios agenda diaria rotina calendario fechamento analise envio apresentacao auditoria auditorias treinamento treinamentos planilha controle cadastro documento documentos documentacao qualidade gestao implantacao fatura faturamento contrato contratos equipamento equipamentos solicitacao solicitar remocao manutencao reuniao reunioes visita visitas censo producao prorrogacao prorrogacoes prontuario prontuarios leito estoque compras ponto quadro pessoal vagas indicadores kits rota entrega pendencia pendencias dispensacao unidade mensal quinzenal semanal diario obrigatorio obrigatorios assistencial assistenciais gerente regional nacional cooperativas elegibilidade eficiencia locacao notas nota pedido pedidos orcamento resultado resultados metas meta sistema usuario usuarios acesso acessos senha senhas backup rede servidor impressora computador note telefonia linha linhas chamado chamados abertura encerramento resposta retorno conferencia correcao ajuste ajustes live etapa etapas fase fases preparacao visualizacao interno interna internos internas lancamento avaliacao integracao evolucao evolucoes fonoaudiologia definir estruturada estruturadas mapeamento processo processos interacao interacoes demais filial filiais spincare runiao rio completa completo protocolo rentabilidade financeira recolhimento incidentes eventos adversos tabelas suporte bitrix modelo importancia revisao implantar ticket tickets medportal iw emad geap amil ops kpi rh bi ti bitrix24 spin painel pos instrucao instrucoes trabalho gerencial fca criar email mail realizar aprovacao execucao analisar implementar reclamacao definicao melhorar melhoria adequacao captacao hands medicamentos medicos informativo ouvidoria migracao escala plantao janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro go mapear internas unidades equipe produtos profissional profissionais cliente clientes hospital hospitais cooperativa operadora operadoras prestador prestadores trimestral anual modulo modulos tela telas campanha campanhas projeto projetos tarefa tarefas demanda demandas chamada chamadas vencimento renovacao assinatura certificado certificados token tokens permissao permissoes restore servidores impressoras desktop monitor monitores camera cameras telefone telefones ramal ramais chip chips plano planos boleto boletos fiscal imposto impostos pagamento pagamentos contabil contabilidade custo custos despesa despesas receita receitas caixa conciliacao bancaria extrato contas banco bancos cartao cartoes credito debito pix transferencia deposito saque saldo pcte kpis mhc aracaju natal manaus recife salvador fortaleza goiania campina maceio domiciliar enfermagem fisioterapia farmacia farmaceutica prescricao regimento politica padronizar planejamento prevencao infeccao saude sus nps cnu unimed care servicos comercial corporativo tecnico fluxograma fluxo formulario proposta requisitos registro portaria planejar revisitar liberar liberacao ajustar manter atuar fortalecer procedimento pessoa pessoas multiprofissional residencial previa parcialmente testes limpeza assistencia renovacoes listagem cadastral saneamento homologacao crachas artes coleta coletas envios rotinas diarias').split(' ').forEach(function (w) {
-    if (w) PALAVRAS_SEGURAS[w] = 1
-  })
+  'acompanhar enviar verificar revisar conferir atualizar alimentar marcar levantar levantamento validar validacao relatorio relatorios agenda diaria rotina calendario fechamento analise envio apresentacao auditoria auditorias treinamento treinamentos planilha controle cadastro documento documentos documentacao qualidade gestao implantacao fatura faturamento contrato contratos equipamento equipamentos solicitacao solicitar remocao manutencao reuniao reunioes visita visitas censo producao prorrogacao prorrogacoes prontuario prontuarios leito estoque compras ponto quadro pessoal vagas indicadores kits rota entrega pendencia pendencias dispensacao unidade mensal quinzenal semanal diario obrigatorio obrigatorios assistencial assistenciais gerente regional nacional cooperativas elegibilidade eficiencia locacao notas nota pedido pedidos orcamento resultado resultados metas meta sistema usuario usuarios acesso acessos senha senhas backup rede servidor impressora computador note telefonia linha linhas chamado chamados abertura encerramento resposta retorno conferencia correcao ajuste ajustes live etapa etapas fase fases preparacao visualizacao interno interna internos internas lancamento avaliacao integracao evolucao evolucoes fonoaudiologia definir estruturada estruturadas mapeamento processo processos interacao interacoes demais filial filiais spincare runiao rio completa completo protocolo rentabilidade financeira recolhimento incidentes eventos adversos tabelas suporte bitrix modelo importancia revisao implantar ticket tickets medportal iw emad geap amil ops kpi rh bi ti bitrix24 spin painel pos instrucao instrucoes trabalho gerencial fca criar email mail realizar aprovacao execucao analisar implementar reclamacao definicao melhorar melhoria adequacao captacao hands medicamentos medicos informativo ouvidoria migracao escala plantao janeiro fevereiro marco abril maio junho julho agosto setembro outubro novembro dezembro go mapear internas unidades equipe produtos profissional profissionais cliente clientes hospital hospitais cooperativa operadora operadoras prestador prestadores trimestral anual modulo modulos tela telas campanha campanhas projeto projetos tarefa tarefas demanda demandas chamada chamadas vencimento renovacao assinatura certificado certificados token tokens permissao permissoes restore servidores impressoras desktop monitor monitores camera cameras telefone telefones ramal ramais chip chips plano planos boleto boletos fiscal imposto impostos pagamento pagamentos contabil contabilidade custo custos despesa despesas receita receitas caixa conciliacao bancaria extrato contas banco bancos cartao cartoes credito debito pix transferencia deposito saque saldo pcte kpis mhc aracaju natal manaus recife salvador fortaleza goiania campina maceio domiciliar enfermagem fisioterapia farmacia farmaceutica prescricao regimento politica padronizar planejamento prevencao infeccao saude sus nps cnu unimed care servicos comercial corporativo tecnico fluxograma fluxo formulario proposta requisitos registro portaria planejar revisitar liberar liberacao ajustar manter atuar fortalecer procedimento pessoa pessoas multiprofissional residencial previa parcialmente testes limpeza assistencia renovacoes listagem cadastral saneamento homologacao crachas artes coleta coletas envios rotinas diarias'
+    .split(' ')
+    .forEach(function (w) {
+      if (w) PALAVRAS_SEGURAS[w] = 1
+    })
 
-  var CONECTORES = { a:1,o:1,as:1,os:1,de:1,da:1,do:1,das:1,dos:1,e:1,em:1,no:1,na:1,nos:1,nas:1,com:1,para:1,por:1,ao:1,aos:1,ou:1,que:1,se:1,sem:1,sob:1,entre:1,ate:1 }
+  var CONECTORES = {
+    a: 1,
+    o: 1,
+    as: 1,
+    os: 1,
+    de: 1,
+    da: 1,
+    do: 1,
+    das: 1,
+    dos: 1,
+    e: 1,
+    em: 1,
+    no: 1,
+    na: 1,
+    nos: 1,
+    nas: 1,
+    com: 1,
+    para: 1,
+    por: 1,
+    ao: 1,
+    aos: 1,
+    ou: 1,
+    que: 1,
+    se: 1,
+    sem: 1,
+    sob: 1,
+    entre: 1,
+    ate: 1,
+  }
 
   function lerParam(nome) {
     var v = ''
-    try { v = e.queryParam(nome) || '' } catch (x1) { v = '' }
+    try {
+      v = e.queryParam(nome) || ''
+    } catch (x1) {
+      v = ''
+    }
     if (!v) {
       try {
         var u = String(e.request.url)
@@ -39,7 +80,10 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           var partes = u.slice(p + 1).split('&')
           for (var i = 0; i < partes.length; i++) {
             var kv = partes[i].split('=')
-            if (kv[0] === nome) { v = decodeURIComponent(kv[1] || ''); break }
+            if (kv[0] === nome) {
+              v = decodeURIComponent(kv[1] || '')
+              break
+            }
           }
         }
       } catch (x2) {}
@@ -49,7 +93,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
   var chave = lerParam('k')
   if (!chave) {
-    try { chave = String(e.request.header.get('X-Tv-Token') || '').trim() } catch (x3) {}
+    try {
+      chave = String(e.request.header.get('X-Tv-Token') || '').trim()
+    } catch (x3) {}
   }
 
   function msDe(v) {
@@ -63,7 +109,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     if (t === null || t === undefined) return null
     return new Date(t).toISOString().replace('T', ' ')
   }
-  function diaLocal(ms) { return Math.floor((ms - 3 * 3600 * 1000) / 86400000) }
+  function diaLocal(ms) {
+    return Math.floor((ms - 3 * 3600 * 1000) / 86400000)
+  }
   function rotuloDiaMs(ms) {
     if (ms === null) return ''
     var d = new Date(ms - 3 * 3600 * 1000)
@@ -74,7 +122,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     if (t === null) return ''
     return rotuloDiaMs(t)
   }
-  function pc(a, b) { return b ? Math.round((a / b) * 1000) / 10 : null }
+  function pc(a, b) {
+    return b ? Math.round((a / b) * 1000) / 10 : null
+  }
   function n(v) {
     var x = parseInt(String(v === null || v === undefined ? 0 : v), 10)
     return isNaN(x) ? 0 : x
@@ -83,7 +133,11 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var out = []
     if (bruto === null || bruto === undefined || bruto === '') return out
     var arr = null
-    try { arr = JSON.parse(String(bruto)) } catch (x) { arr = null }
+    try {
+      arr = JSON.parse(String(bruto))
+    } catch (x) {
+      arr = null
+    }
     if (!arr || !arr.length) arr = String(bruto).split(',')
     for (var i = 0; i < arr.length; i++) {
       var s = String(arr[i]).replace(/[^0-9]/g, '')
@@ -96,7 +150,13 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   function lerTemplates(bruto, grupos) {
     var mapa = {}
     var obj = null
-    if (bruto) { try { obj = JSON.parse(String(bruto)) } catch (x) { obj = null } }
+    if (bruto) {
+      try {
+        obj = JSON.parse(String(bruto))
+      } catch (x) {
+        obj = null
+      }
+    }
     for (var ig = 0; ig < grupos.length; ig++) {
       var g = grupos[ig]
       var lista = []
@@ -123,7 +183,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         for (var c = 0; c < campos.length; c++) {
           var f = campos[c]
           if (f === 'aberta' || f === 'removida' || f === 'aderente_prazo') o[f] = r.getBool(f)
-          else if (f === 'projeto_group_id' || f === 'responsavel_id' || f === 'aging_dias' || f === 'status' || f === 'id_bitrix') o[f] = r.getInt(f)
+          else if (
+            f === 'projeto_group_id' ||
+            f === 'responsavel_id' ||
+            f === 'aging_dias' ||
+            f === 'status' ||
+            f === 'id_bitrix'
+          )
+            o[f] = r.getInt(f)
           else o[f] = r.getString(f)
         }
         saida.push(o)
@@ -137,23 +204,66 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
   function semAcento(s) {
     var t = String(s || '').toLowerCase()
-    var mapa = { á:'a',à:'a',â:'a',ã:'a',ä:'a',é:'e',è:'e',ê:'e',ë:'e',í:'i',ì:'i',î:'i',ï:'i',ó:'o',ò:'o',ô:'o',õ:'o',ö:'o',ú:'u',ù:'u',û:'u',ü:'u',ç:'c',ñ:'n' }
+    var mapa = {
+      á: 'a',
+      à: 'a',
+      â: 'a',
+      ã: 'a',
+      ä: 'a',
+      é: 'e',
+      è: 'e',
+      ê: 'e',
+      ë: 'e',
+      í: 'i',
+      ì: 'i',
+      î: 'i',
+      ï: 'i',
+      ó: 'o',
+      ò: 'o',
+      ô: 'o',
+      õ: 'o',
+      ö: 'o',
+      ú: 'u',
+      ù: 'u',
+      û: 'u',
+      ü: 'u',
+      ç: 'c',
+      ñ: 'n',
+    }
     var out = ''
-    for (var i = 0; i < t.length; i++) { var c = t.charAt(i); out += mapa[c] || c }
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i)
+      out += mapa[c] || c
+    }
     return out
   }
   function uteis(s) {
     var t = String(s || '')
     var c = 0
-    for (var i = 0; i < t.length; i++) { if (/[0-9A-Za-z\u00c0-\u024f]/.test(t.charAt(i))) c++ }
+    for (var i = 0; i < t.length; i++) {
+      if (/[0-9A-Za-z\u00c0-\u024f]/.test(t.charAt(i))) c++
+    }
     return c
   }
   function mascararTitulo(idBitrix, titulo, privada) {
-    var t = String(titulo || '').replace(/\s+/g, ' ').trim()
+    var t = String(titulo || '')
+      .replace(/\s+/g, ' ')
+      .trim()
     if (privada) return uteis(t) < 3 ? '' : t
     if (!t) return ''
     var corte = -1
-    var marcadores = [/\bpac\b/i,/\bpac\./i,/\bpacs\b/i,/\bpaciente/i,/\bpacientes/i,/\bsr\./i,/\bsra\./i,/\bcfp\b/i,/\bcpf\b/i,/\brg\b/i]
+    var marcadores = [
+      /\bpac\b/i,
+      /\bpac\./i,
+      /\bpacs\b/i,
+      /\bpaciente/i,
+      /\bpacientes/i,
+      /\bsr\./i,
+      /\bsra\./i,
+      /\bcfp\b/i,
+      /\bcpf\b/i,
+      /\brg\b/i,
+    ]
     for (var im = 0; im < marcadores.length; im++) {
       var pos = t.search(marcadores[im])
       if (pos >= 0 && (corte < 0 || pos < corte)) corte = pos
@@ -166,10 +276,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       if (!p) continue
       var limpo = p.replace(/^[(\[{'"\-–—]+/, '').replace(/[)\]}'".,!?:;]+$/, '')
       if (!limpo) continue
-      if (/^[A-Za-z]?\d+([.\-/]\d+)*$/.test(limpo)) { saida.push(limpo); continue }
+      if (/^[A-Za-z]?\d+([.\-/]\d+)*$/.test(limpo)) {
+        saida.push(limpo)
+        continue
+      }
       if (/^[a-zà-ÿ]/.test(limpo)) {
         if (CONECTORES[semAcento(limpo).toLowerCase()] && saida.length === 0) continue
-        saida.push(limpo); continue
+        saida.push(limpo)
+        continue
       }
       var chavePal = semAcento(limpo).toLowerCase()
       if (PALAVRAS_SEGURAS[chavePal]) {
@@ -193,7 +307,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     if (uteis(texto) < 3) return ''
     return texto
   }
-  function rotuloCurto(idBitrix, titulo, privada) { return mascararTitulo(idBitrix, titulo, privada) }
+  function rotuloCurto(idBitrix, titulo, privada) {
+    return mascararTitulo(idBitrix, titulo, privada)
+  }
 
   var agora = Date.now()
   var hojeDia = diaLocal(agora)
@@ -202,16 +318,31 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   try {
     var achados = $app.findRecordsByFilter('bhc_paineis', '', '-created', 500, 0)
     for (var ia = 0; ia < achados.length; ia++) {
-      if (String(achados[ia].getString('token') || '') === chave) { painel = achados[ia]; break }
+      if (String(achados[ia].getString('token') || '') === chave) {
+        painel = achados[ia]
+        break
+      }
     }
-  } catch (errP) { $app.logger().error('bhc tv: leitura de painel falhou', 'erro', String(errP)) }
+  } catch (errP) {
+    $app.logger().error('bhc tv: leitura de painel falhou', 'erro', String(errP))
+  }
   if (!painel) {
     var temAlgum = false
-    try { temAlgum = $app.findRecordsByFilter('bhc_paineis', '', '', 1, 0).length > 0 } catch (errT) {}
+    try {
+      temAlgum = $app.findRecordsByFilter('bhc_paineis', '', '', 1, 0).length > 0
+    } catch (errT) {}
     if (!temAlgum) {
-      return e.json(503, { ok: false, motivo: 'sem_chave', mensagem: 'O modo TV ainda não tem painel configurado no servidor.' })
+      return e.json(503, {
+        ok: false,
+        motivo: 'sem_chave',
+        mensagem: 'O modo TV ainda não tem painel configurado no servidor.',
+      })
     }
-    return e.json(401, { ok: false, motivo: 'chave', mensagem: 'O endereço desta TV não pertence a nenhum painel.' })
+    return e.json(401, {
+      ok: false,
+      motivo: 'chave',
+      mensagem: 'O endereço desta TV não pertence a nenhum painel.',
+    })
   }
   if (painel.getBool('ativo') === false) {
     return e.json(401, { ok: false, motivo: 'inativo', mensagem: 'Este painel foi desativado.' })
@@ -233,7 +364,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       if (bl) {
         var obj = JSON.parse(bl)
         var ks0 = ['numeros', 'aging', 'carga', 'serie', 'risco']
-        for (var ik0 = 0; ik0 < ks0.length; ik0++) { if (obj[ks0[ik0]] === false) blocos[ks0[ik0]] = false }
+        for (var ik0 = 0; ik0 < ks0.length; ik0++) {
+          if (obj[ks0[ik0]] === false) blocos[ks0[ik0]] = false
+        }
       }
       var sg0 = cf[0].getInt('tv_segundos_slide')
       if (!isNaN(sg0) && sg0 >= 5) segundos = Math.min(sg0, 600)
@@ -245,7 +378,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var objP = JSON.parse(brutoBlocos)
       var ksP = ['numeros', 'aging', 'carga', 'serie', 'risco']
       for (var ikP = 0; ikP < ksP.length; ikP++) blocos[ksP[ikP]] = objP[ksP[ikP]] !== false
-    } catch (errBP) { $app.logger().warn('bhc tv: blocos do painel ilegíveis', 'erro', String(errBP)) }
+    } catch (errBP) {
+      $app.logger().warn('bhc tv: blocos do painel ilegíveis', 'erro', String(errBP))
+    }
   }
   var sgP = painel.getInt('tv_segundos_slide')
   if (!isNaN(sgP) && sgP >= 5) segundos = Math.min(sgP, 600)
@@ -257,7 +392,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var g = todosProj[ip].getInt('group_id')
       nomesProj[String(g)] = todosProj[ip].getString('nome') || 'Projeto ' + g
     }
-  } catch (errN) { $app.logger().warn('bhc tv: nomes de projeto falharam', 'erro', String(errN)) }
+  } catch (errN) {
+    $app.logger().warn('bhc tv: nomes de projeto falharam', 'erro', String(errN))
+  }
   function nomeDo(g) {
     if (g === 0) return 'Sem projeto'
     return nomesProj[String(g)] || 'Projeto ' + g
@@ -272,17 +409,31 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
   } catch (errL) {}
 
-  var slides = [{ chave: 'geral', tipo: 'geral', template: 'resumo', nome: 'Visão geral', gid: null }]
+  var slides = [
+    { chave: 'geral', tipo: 'geral', template: 'resumo', nome: 'Visão geral', gid: null },
+  ]
   for (var ig = 0; ig < grupos.length; ig++) {
     var gsl = grupos[ig]
     var ts = mapaTemplates[String(gsl)]
     for (var it = 0; it < ts.length; it++) {
-      slides.push({ chave: String(gsl) + '.' + ts[it], tipo: 'projeto', template: ts[it], template_nome: TEMPLATES[ts[it]].nome, nome: nomeDo(gsl), gid: gsl })
+      slides.push({
+        chave: String(gsl) + '.' + ts[it],
+        tipo: 'projeto',
+        template: ts[it],
+        template_nome: TEMPLATES[ts[it]].nome,
+        nome: nomeDo(gsl),
+        gid: gsl,
+      })
     }
   }
   var meta = {
     ok: true,
-    painel: { id: painelId, nome: painelNome, titulo: painelTitulo, slug: painel.getString('slug') || '' },
+    painel: {
+      id: painelId,
+      nome: painelNome,
+      titulo: painelTitulo,
+      slug: painel.getString('slug') || '',
+    },
     segundos_slide: segundos,
     blocos: blocos,
     tela_privada: telaPrivada,
@@ -312,39 +463,70 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
 
   var alvoSlide = null
-  for (var isl = 0; isl < slides.length; isl++) { if (slides[isl].chave === pedido) alvoSlide = slides[isl] }
+  for (var isl = 0; isl < slides.length; isl++) {
+    if (slides[isl].chave === pedido) alvoSlide = slides[isl]
+  }
   var pedidoGid = null
   var pedidoTemplate = 'resumo'
   if (pedido !== 'geral') {
-    if (/^\d+$/.test(pedido)) { pedidoGid = parseInt(pedido, 10); pedidoTemplate = 'resumo' }
-    else if (/^\d+\.[a-z_]+$/.test(pedido)) {
+    if (/^\d+$/.test(pedido)) {
+      pedidoGid = parseInt(pedido, 10)
+      pedidoTemplate = 'resumo'
+    } else if (/^\d+\.[a-z_]+$/.test(pedido)) {
       var partes = pedido.split('.')
       pedidoGid = parseInt(partes[0], 10)
       pedidoTemplate = partes[1]
       if (!TEMPLATES[pedidoTemplate]) {
-        return e.json(400, { ok: false, motivo: 'slide', mensagem: 'Template desconhecido: ' + pedidoTemplate + '.' })
+        return e.json(400, {
+          ok: false,
+          motivo: 'slide',
+          mensagem: 'Template desconhecido: ' + pedidoTemplate + '.',
+        })
       }
     } else {
       return e.json(400, { ok: false, motivo: 'slide', mensagem: 'slide inválido.' })
     }
     if (grupos.indexOf(pedidoGid) < 0) {
-      return e.json(404, { ok: false, motivo: 'fora_do_painel', mensagem: 'Este projeto não pertence a este painel.' })
+      return e.json(404, {
+        ok: false,
+        motivo: 'fora_do_painel',
+        mensagem: 'Este projeto não pertence a este painel.',
+      })
     }
     if (!alvoSlide) {
-      return e.json(404, { ok: false, motivo: 'fora_do_painel', mensagem: 'O template ' + (TEMPLATES[pedidoTemplate] ? TEMPLATES[pedidoTemplate].nome : pedidoTemplate) + ' não está marcado para este projeto no painel.' })
+      return e.json(404, {
+        ok: false,
+        motivo: 'fora_do_painel',
+        mensagem:
+          'O template ' +
+          (TEMPLATES[pedidoTemplate] ? TEMPLATES[pedidoTemplate].nome : pedidoTemplate) +
+          ' não está marcado para este projeto no painel.',
+      })
     }
   }
 
-  var assinatura = grupos.join(',') + '|v76|' + pedidoDeAssinatura(mapaTemplates, grupos) + '|' + (telaPrivada ? '1' : '0')
+  var assinatura =
+    grupos.join(',') +
+    '|v76|' +
+    pedidoDeAssinatura(mapaTemplates, grupos) +
+    '|' +
+    (telaPrivada ? '1' : '0')
   function pedidoDeAssinatura(mapa, gs) {
     var out = []
-    for (var i = 0; i < gs.length; i++) out.push(String(gs[i]) + ':' + mapa[String(gs[i])].join('+'))
+    for (var i = 0; i < gs.length; i++)
+      out.push(String(gs[i]) + ':' + mapa[String(gs[i])].join('+'))
     return out.join(';')
   }
   var cacheSlide = '__painel__'
   var conjunto = null
   try {
-    var achCache = $app.findRecordsByFilter('bhc_tv_cache', 'painel_id = "' + String(painelId).replace(/"/g, '') + '" && slide = "' + cacheSlide + '"', '-gerado_em', 1, 0)
+    var achCache = $app.findRecordsByFilter(
+      'bhc_tv_cache',
+      'painel_id = "' + String(painelId).replace(/"/g, '') + '" && slide = "' + cacheSlide + '"',
+      '-gerado_em',
+      1,
+      0,
+    )
     if (achCache.length) {
       var corpoCache = achCache[0].getString('corpo')
       var geradoMs = msDe(achCache[0].getString('gerado_em'))
@@ -353,27 +535,56 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         if (objCache && objCache.assinatura === assinatura) conjunto = objCache
       }
     }
-  } catch (errC) { $app.logger().warn('bhc tv: cache ilegível', 'erro', String(errC)) }
+  } catch (errC) {
+    $app.logger().warn('bhc tv: cache ilegível', 'erro', String(errC))
+  }
 
   if (!conjunto) {
     var abertasRs = []
     try {
-      abertasRs = ler('bhc_tarefas', 'aberta = true && removida != true', ['id_bitrix','projeto_group_id','titulo','status','status_rotulo','prazo','criada_em','aging_dias','responsavel_id','responsavel_nome'])
+      abertasRs = ler('bhc_tarefas', 'aberta = true && removida != true', [
+        'id_bitrix',
+        'projeto_group_id',
+        'titulo',
+        'status',
+        'status_rotulo',
+        'prazo',
+        'criada_em',
+        'aging_dias',
+        'responsavel_id',
+        'responsavel_nome',
+      ])
     } catch (errAb) {
       $app.logger().error('bhc tv: leitura de abertas falhou', 'erro', String(errAb))
-      return e.json(500, { ok: false, motivo: 'leitura', mensagem: 'Não consegui ler os números agora.' })
+      return e.json(500, {
+        ok: false,
+        motivo: 'leitura',
+        mensagem: 'Não consegui ler os números agora.',
+      })
     }
 
     var fechadas7 = {}
     var fechadasDetalhe = {}
     try {
       var corte7 = isoDe(agora - 7 * 86400000).replace(' ', 'T') + 'Z'
-      var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', ['projeto_group_id','status','id_bitrix','titulo','fechada_em','responsavel_nome'])
+      var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', [
+        'projeto_group_id',
+        'status',
+        'id_bitrix',
+        'titulo',
+        'fechada_em',
+        'responsavel_nome',
+      ])
       for (var if7 = 0; if7 < fechRs.length; if7++) {
         var gf = String(n(fechRs[if7].projeto_group_id))
         fechadas7[gf] = (fechadas7[gf] || 0) + 1
         if (!fechadasDetalhe[gf]) fechadasDetalhe[gf] = []
-        fechadasDetalhe[gf].push({ idb: n(fechRs[if7].id_bitrix), tit: String(fechRs[if7].titulo || ''), fe: msDe(fechRs[if7].fechada_em), rnome: String(fechRs[if7].responsavel_nome || '') })
+        fechadasDetalhe[gf].push({
+          idb: n(fechRs[if7].id_bitrix),
+          tit: String(fechRs[if7].titulo || ''),
+          fe: msDe(fechRs[if7].fechada_em),
+          rnome: String(fechRs[if7].responsavel_nome || ''),
+        })
       }
       var chavesF = Object.keys(fechadasDetalhe)
       for (var cf = 0; cf < chavesF.length; cf++) {
@@ -390,18 +601,37 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var outF = []
         for (var ff = 0; ff < arrF.length; ff++) {
           var titF = mascararTitulo(arrF[ff].idb, arrF[ff].tit, telaPrivada)
-          outF.push({ idb: arrF[ff].idb, titulo: titF, rnome: arrF[ff].rnome, fechada: arrF[ff].fe === null ? '' : rotuloDiaMs(arrF[ff].fe) })
+          outF.push({
+            idb: arrF[ff].idb,
+            titulo: titF,
+            rnome: arrF[ff].rnome,
+            fechada: arrF[ff].fe === null ? '' : rotuloDiaMs(arrF[ff].fe),
+          })
         }
         prontaF[chavesF[cf2]] = outF
       }
       fechadasDetalhe = prontaF
-    } catch (errF7) { $app.logger().warn('bhc tv: fechadas 7d falharam', 'erro', String(errF7)) }
+    } catch (errF7) {
+      $app.logger().warn('bhc tv: fechadas 7d falharam', 'erro', String(errF7))
+    }
 
     function zerado() {
-      return { abertas: 0, vencidas: 0, sem_prazo: 0, em_dia: 0, a30: 0, a90: 0, a900: 0, sem_idade: 0, pessoas: {} }
+      return {
+        abertas: 0,
+        vencidas: 0,
+        sem_prazo: 0,
+        em_dia: 0,
+        a30: 0,
+        a90: 0,
+        a900: 0,
+        sem_idade: 0,
+        pessoas: {},
+      }
     }
     var porGrupo = {}
-    for (var iz = 0; iz < grupos.length; iz++) { porGrupo[String(grupos[iz])] = { acc: zerado(), tarefas: [] } }
+    for (var iz = 0; iz < grupos.length; iz++) {
+      porGrupo[String(grupos[iz])] = { acc: zerado(), tarefas: [] }
+    }
     var geral = zerado()
     var totalBase = 0
 
@@ -415,7 +645,17 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var idade = null
       if (cr !== null) idade = hojeDia - diaLocal(cr)
       else if (n(t.aging_dias) > 0) idade = n(t.aging_dias)
-      var tarefa = { idb: n(t.id_bitrix), tit: String(t.titulo || ''), pz: pz, cr: cr, rid: n(t.responsavel_id), rnome: String(t.responsavel_nome || ''), st: n(t.status), sr: String(t.status_rotulo || ''), idade: idade }
+      var tarefa = {
+        idb: n(t.id_bitrix),
+        tit: String(t.titulo || ''),
+        pz: pz,
+        cr: cr,
+        rid: n(t.responsavel_id),
+        rnome: String(t.responsavel_nome || ''),
+        st: n(t.status),
+        sr: String(t.status_rotulo || ''),
+        idade: idade,
+      }
       porGrupo[String(gidT)].tarefas.push(tarefa)
       var alvos = [porGrupo[String(gidT)].acc, geral]
       for (var ia3 = 0; ia3 < alvos.length; ia3++) {
@@ -458,23 +698,644 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
             filtroGrupos += 'projeto_group_id = ' + grupos[ig3]
           }
           filtroGrupos += ')'
-        } else { filtroGrupos = ' && projeto_group_id = ' + gidFiltro }
+        } else {
+          filtroGrupos = ' && projeto_group_id = ' + gidFiltro
+        }
         base = contar('aberta = false && prazo != ""' + filtroGrupos)
         ok = contar('aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos)
-      } catch (errAd) { $app.logger().warn('bhc tv: aderencia falhou', 'erro', String(errAd)) }
+      } catch (errAd) {
+        $app.logger().warn('bhc tv: aderencia falhou', 'erro', String(errAd))
+      }
       return { base: base, ok: ok }
     }
 
     var seriePorGrupo = {}
     try {
-      var snaps = $app.findRecordsByFilter('bhc_snapshots', 'projeto_group_id != 999999', '-data', 400, 0)
+      var snaps = $app.findRecordsByFilter(
+        'bhc_snapshots',
+        'projeto_group_id != 999999',
+        '-data',
+        400,
+        0,
+      )
       for (var is = 0; is < snaps.length; is++) {
         var gS = snaps[is].getInt('projeto_group_id')
         var chaveS = gS === -1 ? '0' : String(gS)
         if (!seriePorGrupo[chaveS]) seriePorGrupo[chaveS] = []
         var arr = seriePorGrupo[chaveS]
-        if (arr.length < 14) arr.push({ data: rotuloDia(snaps[is].getString('data')), abertas: snaps[is].getInt('abertas') })
+        if (arr.length < 14)
+          arr.push({
+            data: rotuloDia(snaps[is].getString('data')),
+            abertas: snaps[is].getInt('abertas'),
+          })
       }
-    } catch (errSn) { $app.logger().warn('bhc tv: série falhou', 'erro', String(errSn)) }
+    } catch (errSn) {
+      $app.logger().warn('bhc tv: série falhou', 'erro', String(errSn))
+    }
 
-/*@M@*/
+    /* ==================================================================
+       FIM DO ARQUIVO — RECONSTRUÍDO (26/11/2026, DONA)
+       O bhc_tv.js em produção estava TRUNCADO na linha 481: terminava neste
+       marcador, sem fechar o callback (sintaxe inválida) e sem as partes de
+       gantt, kanban, lista, gráfico e a resposta. A TV continuava de pé porque
+       o build tinha passado ANTES do corte. Aqui o arquivo volta completo, e
+       os cortes de 22/8 do print viram listagem inteira (o cliente rola).
+       ================================================================== */
+
+    function numerosDe(A) {
+      var ad = aderenciaDe(null)
+      return {
+        abertas: A.abertas,
+        vencidas: A.vencidas,
+        sem_prazo: A.sem_prazo,
+        em_dia: A.em_dia,
+        acima90: A.a900,
+        aderencia: ad.base ? Math.round((ad.ok / ad.base) * 1000) / 10 : 0,
+        base_aderencia: ad.base,
+      }
+    }
+    function agingDe(A) {
+      return [
+        { faixa: '0-30', rotulo: '0 a 30 dias', total: A.a30, tom: 'neutro' },
+        { faixa: '31-90', rotulo: '31 a 90 dias', total: A.a90, tom: 'ambar' },
+        { faixa: '90+', rotulo: 'mais de 90 dias', total: A.a900, tom: 'vermelho' },
+      ]
+    }
+    function riscoDe(A) {
+      var out = []
+      if (A.vencidas) out.push({ texto: A.vencidas + ' fora do prazo', tom: 'vermelho' })
+      if (A.sem_prazo) out.push({ texto: A.sem_prazo + ' sem prazo', tom: 'ambar' })
+      if (A.a900) out.push({ texto: A.a900 + ' com mais de 90 dias', tom: 'ambar' })
+      if (!out.length) out.push({ texto: 'nenhum risco relevante', tom: 'verde' })
+      return out
+    }
+    function cargaDe(A, teto) {
+      var chaves = Object.keys(A.pessoas)
+      var arr = []
+      for (var ic = 0; ic < chaves.length; ic++) {
+        var p = A.pessoas[chaves[ic]]
+        arr.push({
+          nome: p.nome || 'Responsável #' + chaves[ic],
+          abertas: p.abertas,
+          vencidas: p.vencidas,
+        })
+      }
+      arr.sort(function (a, b) {
+        return b.abertas - a.abertas
+      })
+      for (var ip = 0; ip < arr.length; ip++) {
+        arr[ip].pct = A.abertas ? Math.round((arr[ip].abertas / A.abertas) * 1000) / 10 : 0
+      }
+      var resto = arr.slice(teto)
+      return {
+        lista: arr.slice(0, teto),
+        restantes: resto.length,
+        restantes_tarefas: resto.reduce(function (s, x) {
+          return s + x.abertas
+        }, 0),
+      }
+    }
+    function itemKanban(t, privada) {
+      var tit = mascararTitulo(t.idb, t.tit, privada)
+      return {
+        id: t.idb,
+        titulo: tit,
+        sem_descricao: uteis(tit) < 3,
+        resp: t.rnome || '',
+        prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
+        criada: t.cr === null ? '' : rotuloDiaMs(t.cr),
+        atraso_dias:
+          t.pz !== null && t.pz < agora ? Math.max(0, Math.round((agora - t.pz) / 86400000)) : null,
+      }
+    }
+    /* GANTT: TODOS os itens (o cliente rola até o fim) */
+    function ganttDe(tarefas, privada) {
+      var comPrazo = []
+      var semPrazo = []
+      var de = null
+      var ate = null
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var tit = mascararTitulo(t.idb, t.tit, privada)
+        var semD = uteis(tit) < 3
+        if (t.pz === null || t.cr === null) {
+          semPrazo.push({
+            id: t.idb,
+            titulo: tit,
+            sem_descricao: semD,
+            resp: t.rnome || '',
+            prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
+          })
+          continue
+        }
+        var fim = t.pz < t.cr ? t.cr : t.pz
+        var vencida = t.pz < agora
+        comPrazo.push({
+          id: t.idb,
+          titulo: tit,
+          sem_descricao: semD,
+          resp: t.rnome || '',
+          inicio_ms: t.cr,
+          fim_ms: fim,
+          inicio: rotuloDiaMs(t.cr),
+          fim: rotuloDiaMs(fim),
+          vencida: vencida,
+          tom: vencida ? 'vencida' : 'no_prazo',
+          atraso_dias: vencida ? Math.max(0, Math.round((agora - t.pz) / 86400000)) : null,
+        })
+        if (de === null || t.cr < de) de = t.cr
+        if (ate === null || fim > ate) ate = fim
+      }
+      comPrazo.sort(function (a, b) {
+        if (a.vencida !== b.vencida) return a.vencida ? -1 : 1
+        return a.fim_ms - b.fim_ms
+      })
+      semPrazo.sort(function (a, b) {
+        return a.id - b.id
+      })
+      var limSP = Math.min(semPrazo.length, TETO_GANTT_SEM_PRAZO)
+      return {
+        com_prazo: comPrazo.length,
+        itens: comPrazo.slice(0, TETO_GANTT),
+        restantes: Math.max(0, comPrazo.length - TETO_GANTT),
+        sem_prazo: semPrazo.length,
+        sem_prazo_itens: semPrazo.slice(0, limSP),
+        restantes_sem_prazo: Math.max(0, semPrazo.length - limSP),
+        janela_de: de === null ? agora : de,
+        janela_ate: ate === null ? agora : ate,
+      }
+    }
+    /* KANBAN POR PRAZO: 6 colunas, TODAS as linhas */
+    function kanbanPrazoDe(tarefas, privada) {
+      var cols = [
+        { chave: 'vencida', titulo: 'VENCIDA', tom: 'vermelho', itens: [] },
+        { chave: 'hoje', titulo: 'VENCE HOJE', tom: 'vermelho', itens: [] },
+        { chave: '7d', titulo: 'ATÉ 7 DIAS', tom: 'ambar', itens: [] },
+        { chave: '30d', titulo: 'ATÉ 30 DIAS', tom: 'neutro', itens: [] },
+        { chave: 'depois', titulo: 'DEPOIS DE 30 DIAS', tom: 'neutro', itens: [] },
+        { chave: 'sem_prazo', titulo: 'SEM PRAZO', tom: 'cinza', itens: [] },
+      ]
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var it = itemKanban(t, privada)
+        if (t.pz === null) {
+          cols[5].itens.push(it)
+          continue
+        }
+        var dias = (t.pz - agora) / 86400000
+        if (t.pz < agora) cols[0].itens.push(it)
+        else if (dias <= 1) cols[1].itens.push(it)
+        else if (dias <= 7) cols[2].itens.push(it)
+        else if (dias <= 30) cols[3].itens.push(it)
+        else cols[4].itens.push(it)
+      }
+      var out = []
+      for (var c = 0; c < cols.length; c++) {
+        out.push({
+          chave: cols[c].chave,
+          titulo: cols[c].titulo,
+          tom: cols[c].tom,
+          total: cols[c].itens.length,
+          itens: cols[c].itens.slice(0, TETO_COLUNA),
+          restantes: Math.max(0, cols[c].itens.length - TETO_COLUNA),
+        })
+      }
+      return { colunas: out, total: tarefas.length }
+    }
+    /* KANBAN POR STATUS: NOVA = criada hoje (pedido do Glaucio) */
+    function kanbanStatusDe(tarefas, fechadas, privada) {
+      var nova = []
+      var atrasado = []
+      var andamento = []
+      var noPrazo = []
+      var concluida = []
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var it = itemKanban(t, privada)
+        if (t.cr !== null && diaLocal(t.cr) === hojeDia) {
+          nova.push(it)
+          continue
+        }
+        if (t.pz !== null && t.pz < agora) {
+          atrasado.push(it)
+          continue
+        }
+        if (t.st === 3 || t.st === 4) {
+          andamento.push(it)
+          continue
+        }
+        noPrazo.push(it)
+      }
+      for (var j = 0; j < (fechadas || []).length; j++) {
+        var f = fechadas[j]
+        concluida.push({
+          id: f.idb,
+          titulo: f.titulo,
+          sem_descricao: uteis(f.titulo) < 3,
+          resp: f.rnome || '',
+          prazo: f.fechada,
+          atraso_dias: null,
+        })
+      }
+      var defs = [
+        { chave: 'nova', titulo: 'NOVA (criada hoje)', tom: 'neutro', arr: nova },
+        { chave: 'atrasado', titulo: 'PENDENTES E ATRASADOS', tom: 'vermelho', arr: atrasado },
+        { chave: 'andamento', titulo: 'EM ANDAMENTO', tom: 'azul', arr: andamento },
+        {
+          chave: 'no_prazo',
+          titulo: 'PENDENTES NO PRAZO OU SEM PRAZO',
+          tom: 'neutro',
+          arr: noPrazo,
+        },
+        { chave: 'concluida', titulo: 'CONCLUÍDA (7 dias)', tom: 'verde', arr: concluida },
+      ]
+      var out = []
+      for (var d = 0; d < defs.length; d++) {
+        var df = defs[d]
+        out.push({
+          chave: df.chave,
+          titulo: df.titulo,
+          tom: df.tom,
+          total: df.arr.length,
+          itens: df.arr.slice(0, TETO_COLUNA),
+          restantes: Math.max(0, df.arr.length - TETO_COLUNA),
+        })
+      }
+      return { colunas: out, total: tarefas.length }
+    }
+    /* LISTA (escada rolante): TODAS, em 4 filas */
+    function listaDe(tarefas, privada) {
+      var atrasados = []
+      var proximos = []
+      var noPrazo = []
+      var semPrazo = []
+      for (var i = 0; i < tarefas.length; i++) {
+        var t = tarefas[i]
+        var it = itemKanban(t, privada)
+        it.fila_dias = t.cr === null ? null : Math.max(0, hojeDia - diaLocal(t.cr))
+        if (t.pz === null) {
+          semPrazo.push(it)
+          continue
+        }
+        var dias = (t.pz - agora) / 86400000
+        if (t.pz < agora) atrasados.push(it)
+        else if (dias <= 7) proximos.push(it)
+        else noPrazo.push(it)
+      }
+      function porIdade(a, b) {
+        return (b.fila_dias || 0) - (a.fila_dias || 0)
+      }
+      atrasados.sort(porIdade)
+      proximos.sort(porIdade)
+      noPrazo.sort(porIdade)
+      semPrazo.sort(porIdade)
+      var todos = atrasados.concat(proximos, noPrazo, semPrazo)
+      return {
+        total: todos.length,
+        itens: todos.slice(0, TETO_LISTA),
+        restantes: Math.max(0, todos.length - TETO_LISTA),
+        filas: [
+          { chave: 'atrasados', titulo: 'ATRASADOS', tom: 'vermelho', total: atrasados.length },
+          { chave: 'proximos', titulo: 'PRÓXIMOS A VENCER', tom: 'ambar', total: proximos.length },
+          { chave: 'no_prazo', titulo: 'NO PRAZO', tom: 'verde', total: noPrazo.length },
+          { chave: 'sem_prazo', titulo: 'SEM PRAZO', tom: 'cinza', total: semPrazo.length },
+        ],
+      }
+    }
+    /* SÉRIE SEMANAL: 13 semanas a partir das datas reais das tarefas */
+    function serieSemanalDe(tarefas) {
+      function semana(ms) {
+        var d = new Date(ms)
+        var um = new Date(d.getFullYear(), 0, 1)
+        return d.getFullYear() + '-' + Math.floor(Math.floor((d - um) / 86400000) / 7)
+      }
+      var criadas = {}
+      for (var i = 0; i < tarefas.length; i++) {
+        if (tarefas[i].cr !== null) {
+          var kc = semana(tarefas[i].cr)
+          criadas[kc] = (criadas[kc] || 0) + 1
+        }
+      }
+      var fechadas = {}
+      try {
+        var feRs = $app.findRecordsByFilter(
+          'bhc_tarefas',
+          'aberta = false && fechada_em != ""',
+          'id',
+          500,
+          0,
+        )
+        for (var j = 0; j < feRs.length; j++) {
+          var msF = msDe(feRs[j].getString('fechada_em'))
+          if (msF === null) continue
+          var kf = semana(msF)
+          fechadas[kf] = (fechadas[kf] || 0) + 1
+        }
+      } catch (errSF) {}
+      var unicas = {}
+      var kc2 = Object.keys(criadas)
+      var kf2 = Object.keys(fechadas)
+      for (var a = 0; a < kc2.length; a++) unicas[kc2[a]] = 1
+      for (var b = 0; b < kf2.length; b++) unicas[kf2[b]] = 1
+      var ord = Object.keys(unicas).sort()
+      var inicio = Math.max(0, ord.length - 13)
+      var out = []
+      var somaC = 0
+      var somaF = 0
+      for (var o = inicio; o < ord.length; o++) {
+        var nC = criadas[ord[o]] || 0
+        var nF = fechadas[ord[o]] || 0
+        somaC += nC
+        somaF += nF
+        var qtd = o - inicio + 1
+        out.push({
+          semana: ord[o],
+          criadas: nC,
+          fechadas: nF,
+          media_criadas: Math.round((somaC / qtd) * 10) / 10,
+          media_fechadas: Math.round((somaF / qtd) * 10) / 10,
+        })
+      }
+      return out
+    }
+    /* GRÁFICO: status + card Atribuído x Resolvido no mês */
+    function graficoDe(tarefas, privada, gid) {
+      var porStatus = {}
+      for (var i = 0; i < tarefas.length; i++) {
+        var r = tarefas[i].sr || 'Sem status'
+        porStatus[r] = (porStatus[r] || 0) + 1
+      }
+      var status = []
+      var chS = Object.keys(porStatus)
+      for (var s = 0; s < chS.length; s++) status.push({ rotulo: chS[s], total: porStatus[chS[s]] })
+      status.sort(function (a, b) {
+        return b.total - a.total
+      })
+      var mapa = {}
+      for (var t2 = 0; t2 < tarefas.length; t2++) {
+        var rid = String(tarefas[t2].rid)
+        if (!mapa[rid])
+          mapa[rid] = {
+            nome: tarefas[t2].rnome || 'Responsável #' + rid,
+            atribuido: 0,
+            resolvido: 0,
+          }
+        mapa[rid].atribuido++
+      }
+      try {
+        var filtroMes = 'aberta = false && fechada_em != "" && responsavel_id > 0'
+        if (gid !== null) filtroMes += ' && projeto_group_id = ' + gid
+        var d0 = new Date(agora)
+        var iniMes = new Date(d0.getFullYear(), d0.getMonth(), 1).getTime()
+        filtroMes += ' && fechada_em >= "' + isoDe(iniMes).replace(' ', 'T') + '"'
+        var feMes = ler('bhc_tarefas', filtroMes, ['responsavel_id', 'responsavel_nome'])
+        for (var fm = 0; fm < feMes.length; fm++) {
+          var ridF = String(feMes[fm].responsavel_id)
+          if (!mapa[ridF])
+            mapa[ridF] = {
+              nome: feMes[fm].responsavel_nome || 'Responsável #' + ridF,
+              atribuido: 0,
+              resolvido: 0,
+            }
+          mapa[ridF].resolvido++
+        }
+      } catch (errFM) {
+        $app.logger().warn('bhc tv: resolvido no mes falhou', 'erro', String(errFM))
+      }
+      var pessoas = []
+      var chP = Object.keys(mapa)
+      for (var p2 = 0; p2 < chP.length; p2++) {
+        var pp = mapa[chP[p2]]
+        var partesN = String(pp.nome).split(' ')
+        pessoas.push({
+          nome: pp.nome,
+          nome_curto: partesN.length > 3 ? partesN.slice(0, 3).join(' ') + '…' : pp.nome,
+          atribuido: pp.atribuido,
+          resolvido: pp.resolvido,
+        })
+      }
+      pessoas.sort(function (a, b) {
+        return b.atribuido - a.atribuido
+      })
+      var topo = pessoas.slice(0, TETO_CARGA_GRAFICO)
+      var resto = pessoas.slice(TETO_CARGA_GRAFICO)
+      var rotuloMes = ''
+      try {
+        var meses = [
+          'janeiro',
+          'fevereiro',
+          'março',
+          'abril',
+          'maio',
+          'junho',
+          'julho',
+          'agosto',
+          'setembro',
+          'outubro',
+          'novembro',
+          'dezembro',
+        ]
+        var dd = new Date(agora)
+        rotuloMes = meses[dd.getMonth()] + ' de ' + dd.getFullYear()
+      } catch (errR) {
+        rotuloMes = ''
+      }
+      var somaA = 0
+      var somaR = 0
+      for (var q = 0; q < pessoas.length; q++) {
+        somaA += pessoas[q].atribuido
+        somaR += pessoas[q].resolvido
+      }
+      return {
+        status: status,
+        total: tarefas.length,
+        responsaveis: topo,
+        responsaveis_restantes: resto.length,
+        carga_mes: {
+          mes_rotulo: rotuloMes,
+          erro: null,
+          pessoas: topo,
+          pessoas_total: pessoas.length,
+          restantes: resto.length,
+          restantes_atribuido: resto.reduce(function (acc, x) {
+            return acc + x.atribuido
+          }, 0),
+          restantes_resolvido: resto.reduce(function (acc, x) {
+            return acc + x.resolvido
+          }, 0),
+          total_atribuido: somaA,
+          total_resolvido: somaR,
+          total_do_projeto: gid !== null,
+        },
+      }
+    }
+
+    /* ---------- monta o conjunto cacheado ---------- */
+    var conjuntoNovo = {
+      assinatura: assinatura,
+      gerado_em: agora,
+      coletado_em: coletadoMs,
+      porGrupo: {},
+      geral: { numeros: numerosDe(geral), aging: agingDe(geral), risco: riscoDe(geral), serie: [] },
+      total_recorte: 0,
+    }
+    for (var ig5 = 0; ig5 < grupos.length; ig5++) {
+      var gRec = porGrupo[String(grupos[ig5])]
+      if (!gRec) continue
+      var cgG = cargaDe(gRec.acc, TETO_CARGA_GRAFICO)
+      conjuntoNovo.porGrupo[String(grupos[ig5])] = {
+        numeros: numerosDe(gRec.acc),
+        aging: agingDe(gRec.acc),
+        risco: riscoDe(gRec.acc),
+        carga: cgG.lista,
+        carga_restante: cgG.restantes,
+        carga_restante_tarefas: cgG.restantes_tarefas,
+        serie: seriePorGrupo[String(grupos[ig5])] || [],
+        serie_semanal: serieSemanalDe(gRec.tarefas),
+        total: gRec.tarefas.length,
+        fechadas_7d: fechadas7[String(grupos[ig5])] || 0,
+        fechadas_detalhe: fechadasDetalhe[String(grupos[ig5])] || [],
+        gantt: ganttDe(gRec.tarefas, telaPrivada),
+        kanban_prazo: kanbanPrazoDe(gRec.tarefas, telaPrivada),
+        kanban_basico: kanbanStatusDe(
+          gRec.tarefas,
+          fechadasDetalhe[String(grupos[ig5])] || [],
+          telaPrivada,
+        ),
+        grafico: graficoDe(gRec.tarefas, telaPrivada, grupos[ig5]),
+        lista: listaDe(gRec.tarefas, telaPrivada),
+      }
+      conjuntoNovo.total_recorte += gRec.tarefas.length
+    }
+    try {
+      var colCache2 = $app.findCollectionByNameOrId('bhc_tv_cache')
+      var ach2 = $app.findRecordsByFilter(
+        'bhc_tv_cache',
+        'painel_id = "' + String(painelId).replace(/"/g, '') + '" && slide = "' + cacheSlide + '"',
+        '-gerado_em',
+        1,
+        0,
+      )
+      var regCache2 = ach2.length ? ach2[0] : new Record(colCache2)
+      regCache2.set('painel_id', String(painelId))
+      regCache2.set('slide', cacheSlide)
+      regCache2.set('corpo', JSON.stringify(conjuntoNovo))
+      regCache2.set('gerado_em', isoDe(agora))
+      $app.save(regCache2)
+    } catch (errW) {
+      $app.logger().warn('bhc tv: cache nao gravou', 'erro', String(errW))
+    }
+    conjunto = conjuntoNovo
+  }
+
+  /* ---------- resposta: número do recorte + payload do template ---------- */
+  var cgFinal
+  var corpo = {
+    ok: true,
+    vazio: false,
+    painel: meta.painel,
+    segundos_slide: segundos,
+    templates: mapaTemplates,
+    templates_validos: ORDEM_TEMPLATES,
+    template_nomes: meta.template_nomes,
+    tela_privada: telaPrivada,
+    blocos: blocos,
+    gerado_em: isoDe(agora),
+    coletado_em: isoDe(coletadoMs),
+    limites: { gantt: TETO_GANTT, coluna: TETO_COLUNA, lista: TETO_LISTA },
+    slide: pedido,
+    slide_tipo: alvoSlide ? alvoSlide.tipo : 'geral',
+    slide_gid: alvoSlide ? alvoSlide.gid : null,
+    slide_nome: alvoSlide ? alvoSlide.nome : 'Visão geral',
+    template: pedidoTemplate,
+    template_nome: TEMPLATES[pedidoTemplate] ? TEMPLATES[pedidoTemplate].nome : 'Resumo do projeto',
+  }
+
+  if (pedido === 'geral') {
+    cgFinal = cargaDe(geral, TETO_CARGA_GRAFICO)
+    corpo.numeros = conjunto.geral.numeros
+    corpo.aging = conjunto.geral.aging
+    corpo.risco = conjunto.geral.risco
+    corpo.carga = cgFinal.lista
+    corpo.carga_restante = cgFinal.restantes
+    corpo.carga_restante_tarefas = cgFinal.restantes_tarefas
+    var somaSerie = {}
+    var chvGr = Object.keys(conjunto.porGrupo)
+    for (var ig7 = 0; ig7 < chvGr.length; ig7++) {
+      var arrS = conjunto.porGrupo[chvGr[ig7]].serie || []
+      for (var js = 0; js < arrS.length; js++)
+        somaSerie[arrS[js].data] = (somaSerie[arrS[js].data] || 0) + arrS[js].abertas
+    }
+    var serieOut = []
+    var chvS = Object.keys(somaSerie)
+    for (var ks = 0; ks < chvS.length; ks++)
+      serieOut.push({ data: chvS[ks], abertas: somaSerie[chvS[ks]] })
+    corpo.serie = serieOut
+    corpo.total_recorte = conjunto.total_recorte
+    corpo.total = conjunto.total_recorte
+    corpo.aging_sem_idade = 0
+    corpo.fechadas_7d = 0
+    corpo.fechadas_30d = 0
+    corpo.concentracao_pct =
+      conjunto.geral.numeros.abertas && cgFinal.lista[0]
+        ? Math.round((cgFinal.lista[0].abertas / conjunto.geral.numeros.abertas) * 1000) / 10
+        : 0
+    /* o card de gestão também na visão geral: soma das semanas de todos os grupos */
+    var semGeral = {}
+    for (var ig8 = 0; ig8 < chvGr.length; ig8++) {
+      var arrW = conjunto.porGrupo[chvGr[ig8]].serie_semanal || []
+      for (var jw = 0; jw < arrW.length; jw++) {
+        var k = arrW[jw].semana
+        if (!semGeral[k]) semGeral[k] = { semana: k, criadas: 0, fechadas: 0 }
+        semGeral[k].criadas += arrW[jw].criadas
+        semGeral[k].fechadas += arrW[jw].fechadas
+      }
+    }
+    var ordG = Object.keys(semGeral).sort()
+    corpo.serie_semanal = []
+    var sC = 0
+    var sF = 0
+    for (var og = 0; og < ordG.length; og++) {
+      sC += semGeral[ordG[og]].criadas
+      sF += semGeral[ordG[og]].fechadas
+      corpo.serie_semanal.push({
+        semana: ordG[og],
+        criadas: semGeral[ordG[og]].criadas,
+        fechadas: semGeral[ordG[og]].fechadas,
+        media_criadas: Math.round((sC / (og + 1)) * 10) / 10,
+        media_fechadas: Math.round((sF / (og + 1)) * 10) / 10,
+      })
+    }
+  } else {
+    var rec = conjunto.porGrupo[String(pedidoGid)]
+    cgFinal = {
+      lista: rec.carga,
+      restantes: rec.carga_restante,
+      restantes_tarefas: rec.carga_restante_tarefas,
+    }
+    corpo.numeros = rec.numeros
+    corpo.aging = rec.aging
+    corpo.risco = rec.risco
+    corpo.carga = rec.carga
+    corpo.carga_restante = rec.carga_restante
+    corpo.carga_restante_tarefas = rec.carga_restante_tarefas
+    corpo.serie = rec.serie
+    corpo.serie_semanal = rec.serie_semanal
+    corpo.total_recorte = rec.total
+    corpo.total = rec.total
+    corpo.aging_sem_idade = 0
+    corpo.fechadas_7d = rec.fechadas_7d
+    corpo.fechadas_detalhe = rec.fechadas_detalhe
+    corpo.concentracao_pct =
+      rec.numeros.abertas && rec.carga[0]
+        ? Math.round((rec.carga[0].abertas / rec.numeros.abertas) * 1000) / 10
+        : 0
+    if (pedidoTemplate === 'gantt') corpo.gantt = rec.gantt
+    if (pedidoTemplate === 'kanban_prazo') corpo.kanban = rec.kanban_prazo
+    if (pedidoTemplate === 'kanban_basico') corpo.kanban = rec.kanban_basico
+    if (pedidoTemplate === 'grafico') corpo.grafico = rec.grafico
+    if (pedidoTemplate === 'lista_escada') corpo.lista = rec.lista
+  }
+
+  return e.json(200, corpo)
+})

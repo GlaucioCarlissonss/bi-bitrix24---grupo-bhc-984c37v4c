@@ -57,9 +57,12 @@
 //   3) hooks rodam em outro pool de VM: nada declarado fora do callback existe.
 routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // ================== constantes de produto ==================
-  var TETO_GANTT = 18 // itens por prazo no gantt
+  // 2026-11-26: a linha do gantt ficou ~30% mais baixa, então cabe mais item.
+  // 22 com prazo + 4 sem prazo = 26 linhas no espaço que antes levava 18.
+  var TETO_GANTT = 22 // itens com prazo no gantt
+  var TETO_GANTT_SEM_PRAZO = 4 // linhas de 'sem prazo' (cinza tracejada)
   var TETO_COLUNA = 8 // itens por coluna de kanban
-  var TETO_LISTA = 20 // itens na lista de escada
+  var TETO_LISTA = 400 // lista mostra TODAS as abertas; teto e guarda de payload
   var TETO_CARGA_GRAFICO = 8 // barras por responsável
   var CACHE_MS = 30000
   var MASCARA_MAX = 28
@@ -207,6 +210,59 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     correcao: 1,
     ajuste: 1,
     ajustes: 1,
+    // acrescentado em 2026-11-26: palavras de processo e de fornecedor medidas
+    // nos títulos desta base. Nenhuma é nome de pessoa — era por isso que a
+    // máscara devolvia VAZIO em 29 de 151 tarefas do 331 ("Acompanhamento",
+    // "Go Live HM-GO", "2ª Etapa"). Nome próprio continua caindo fora.
+    live: 1,
+    etapa: 1,
+    etapas: 1,
+    fase: 1,
+    fases: 1,
+    preparacao: 1,
+    visualizacao: 1,
+    interno: 1,
+    interna: 1,
+    internos: 1,
+    internas: 1,
+    lancamento: 1,
+    avaliacao: 1,
+    integracao: 1,
+    evolucao: 1,
+    evolucoes: 1,
+    fonoaudiologia: 1,
+    definir: 1,
+    estruturada: 1,
+    estruturadas: 1,
+    mapeamento: 1,
+    processo: 1,
+    processos: 1,
+    interacao: 1,
+    interacoes: 1,
+    demais: 1,
+    filial: 1,
+    filiais: 1,
+    spincare: 1,
+    runiao: 1,
+    rio: 1,
+    completa: 1,
+    completo: 1,
+    protocolo: 1,
+    rentabilidade: 1,
+    financeira: 1,
+    recolhimento: 1,
+    incidentes: 1,
+    eventos: 1,
+    adversos: 1,
+    tabelas: 1,
+    suporte: 1,
+    bitrix: 1,
+    modelo: 1,
+    importancia: 1,
+    revisao: 1,
+    implantar: 1,
+    ticket: 1,
+    tickets: 1,
     medportal: 1,
     iw: 1,
     emad: 1,
@@ -217,6 +273,265 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     rh: 1,
     bi: 1,
     ti: 1,
+    bitrix: 1,
+    bitrix24: 1,
+    spin: 1,
+    spincare: 1,
+    suporte: 1,
+    completa: 1,
+    recolhimento: 1,
+    financeira: 1,
+    financeiro: 1,
+    rentabilidade: 1,
+    acompanhamento: 1,
+    acomapnhar: 1,
+    eventos: 1,
+    painel: 1,
+    pos: 1,
+    incidentes: 1,
+    adversos: 1,
+    instrucao: 1,
+    instrucoes: 1,
+    trabalho: 1,
+    tabelas: 1,
+    gerencial: 1,
+    fca: 1,
+    protocolo: 1,
+    criar: 1,
+    email: 1,
+    mail: 1,
+    realizar: 1,
+    aprovacao: 1,
+    execucao: 1,
+    analisar: 1,
+    implantar: 1,
+    implementar: 1,
+    reclamacao: 1,
+    ticket: 1,
+    definicao: 1,
+    definir: 1,
+    melhorar: 1,
+    melhoria: 1,
+    adequacao: 1,
+    captacao: 1,
+    hands: 1,
+    medicamentos: 1,
+    medicos: 1,
+    informativo: 1,
+    ouvidoria: 1,
+    implantacao: 1,
+    migracao: 1,
+    escala: 1,
+    plantao: 1,
+    janeiro: 1,
+    fevereiro: 1,
+    marco: 1,
+    abril: 1,
+    maio: 1,
+    junho: 1,
+    julho: 1,
+    agosto: 1,
+    setembro: 1,
+    outubro: 1,
+    novembro: 1,
+    dezembro: 1,
+    go: 1,
+    live: 1,
+    etapa: 1,
+    fase: 1,
+    preparacao: 1,
+    mapeamento: 1,
+    mapear: 1,
+    processos: 1,
+    interno: 1,
+    interna: 1,
+    internas: 1,
+    internos: 1,
+    integracao: 1,
+    demais: 1,
+    unidade: 1,
+    unidades: 1,
+    equipe: 1,
+    produtos: 1,
+    profissional: 1,
+    profissionais: 1,
+    cliente: 1,
+    clientes: 1,
+    hospital: 1,
+    hospitais: 1,
+    cooperativa: 1,
+    operadora: 1,
+    operadoras: 1,
+    prestador: 1,
+    prestadores: 1,
+    agenda: 1,
+    mensal: 1,
+    quinzenal: 1,
+    semanal: 1,
+    trimestral: 1,
+    anual: 1,
+    modulo: 1,
+    modulos: 1,
+    tela: 1,
+    telas: 1,
+    campanha: 1,
+    campanhas: 1,
+    projeto: 1,
+    projetos: 1,
+    tarefa: 1,
+    tarefas: 1,
+    demanda: 1,
+    demandas: 1,
+    chamada: 1,
+    chamadas: 1,
+    fechamento: 1,
+    vencimento: 1,
+    renovacao: 1,
+    assinatura: 1,
+    certificado: 1,
+    certificados: 1,
+    token: 1,
+    tokens: 1,
+    permissao: 1,
+    permissoes: 1,
+    restore: 1,
+    servidores: 1,
+    impressora: 1,
+    impressoras: 1,
+    desktop: 1,
+    monitor: 1,
+    monitores: 1,
+    camera: 1,
+    cameras: 1,
+    telefone: 1,
+    telefones: 1,
+    ramal: 1,
+    ramais: 1,
+    chip: 1,
+    chips: 1,
+    plano: 1,
+    planos: 1,
+    boleto: 1,
+    boletos: 1,
+    fiscal: 1,
+    imposto: 1,
+    impostos: 1,
+    pagamento: 1,
+    pagamentos: 1,
+    contabil: 1,
+    contabilidade: 1,
+    custo: 1,
+    custos: 1,
+    despesa: 1,
+    despesas: 1,
+    receita: 1,
+    receitas: 1,
+    caixa: 1,
+    conciliacao: 1,
+    bancaria: 1,
+    extrato: 1,
+    contas: 1,
+    banco: 1,
+    bancos: 1,
+    cartao: 1,
+    cartoes: 1,
+    credito: 1,
+    debito: 1,
+    pix: 1,
+    transferencia: 1,
+    deposito: 1,
+    saque: 1,
+    saldo: 1,
+    emad: 1,
+    prorrogacao: 1,
+    prorrogacoes: 1,
+    pcte: 1,
+    kpis: 1,
+    assistencial: 1,
+    elegibilidade: 1,
+    eficiencia: 1,
+    gerente: 1,
+    regional: 1,
+    nacional: 1,
+    mhc: 1,
+    faturamento: 1,
+    aracaju: 1,
+    natal: 1,
+    manaus: 1,
+    recife: 1,
+    salvador: 1,
+    fortaleza: 1,
+    goiania: 1,
+    campina: 1,
+    maceio: 1,
+    domiciliar: 1,
+    enfermagem: 1,
+    fisioterapia: 1,
+    farmacia: 1,
+    farmaceutica: 1,
+    prescricao: 1,
+    dispensacao: 1,
+    regimento: 1,
+    politica: 1,
+    padronizar: 1,
+    planejamento: 1,
+    prevencao: 1,
+    infeccao: 1,
+    saude: 1,
+    sus: 1,
+    nps: 1,
+    cnu: 1,
+    unimed: 1,
+    care: 1,
+    servicos: 1,
+    comercial: 1,
+    corporativo: 1,
+    tecnico: 1,
+    fluxograma: 1,
+    fluxo: 1,
+    formulario: 1,
+    proposta: 1,
+    requisitos: 1,
+    registro: 1,
+    portaria: 1,
+    planejar: 1,
+    revisitar: 1,
+    liberar: 1,
+    liberacao: 1,
+    ajustar: 1,
+    ajuste: 1,
+    manter: 1,
+    atuar: 1,
+    fortalecer: 1,
+    avaliacao: 1,
+    procedimento: 1,
+    pessoa: 1,
+    pessoas: 1,
+    multiprofissional: 1,
+    residencial: 1,
+    previa: 1,
+    parcialmente: 1,
+    testes: 1,
+    limpeza: 1,
+    assistencia: 1,
+    filiais: 1,
+    renovacoes: 1,
+    reunioes: 1,
+    reuniao: 1,
+    treinamentos: 1,
+    listagem: 1,
+    cadastro: 1,
+    cadastral: 1,
+    saneamento: 1,
+    homologacao: 1,
+    crachas: 1,
+    artes: 1,
+    coleta: 1,
+    coletas: 1,
+    envio: 1,
+    envios: 1,
+    rotinas: 1,
+    diarias: 1,
   }
   // conectores que não podem abrir a máscara (ficaria "· com liberação")
   var CONECTORES = {
@@ -436,7 +751,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var t = String(titulo || '')
       .replace(/\s+/g, ' ')
       .trim()
-    if (privada) return t
+    // título curto também não é descrição, nem em tela privada
+    if (privada) return uteis(t) < 3 ? '' : t
     if (!t) return ''
     // (a) marcador de paciente: nada depois dele sai
     var corte = -1
@@ -498,7 +814,21 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       if (ultimo > 12) texto = texto.slice(0, ultimo)
       texto = texto.replace(/[\s,;:.\-]+$/, '') + '…'
     }
+    // TÍTULO SEM SUBSTÂNCIA (2026-11-26): sobrou menos de 3 caracteres úteis —
+    // "", "TI", "2ª" — não é descrição, é ruído. Devolve vazio e a parede
+    // escreve "sem descrição" em itálico cinza, em vez de uma linha em branco
+    // que parece painel quebrado. Medido: 29 de 151 no projeto 331.
+    if (uteis(texto) < 3) return ''
     return texto
+  }
+  // letra/dígito que sobra: "…", "·" e "-" não são descrição
+  function uteis(s) {
+    var t = String(s || '')
+    var c = 0
+    for (var i = 0; i < t.length; i++) {
+      if (/[0-9A-Za-z\u00c0-\u024f]/.test(t.charAt(i))) c++
+    }
+    return c
   }
   function rotuloCurto(idBitrix, titulo, privada) {
     // "…" no começo seria lixo visual; a parede mostra só o #id nesse caso
@@ -716,7 +1046,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // velho por até 30 s, e no caso da privacidade isso é vazamento, não atraso).
   var assinatura =
     grupos.join(',') +
-    '|' +
+    '|v75|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0')
@@ -777,16 +1107,56 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     // status. É uma leitura barata (o portal fechou 127 em 7 dias, medido) e
     // evita a coluna eternamente zerada — o rótulo diz que são 7 dias.
     var fechadas7 = {}
+    // O DETALHE das fechadas: a coluna Concluída mostrava SÓ o ID. A DONA
+    // pediu descrição mascarada + data de fechamento, no formato das outras
+    // colunas — a leitura já era feita, agora ela traz o que desenhar.
+    var fechadasDetalhe = {}
     try {
       var corte7 = isoDe(agora - 7 * 86400000).replace(' ', 'T') + 'Z'
       var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', [
         'projeto_group_id',
         'status',
+        'id_bitrix',
+        'titulo',
+        'fechada_em',
+        'responsavel_nome',
       ])
       for (var if7 = 0; if7 < fechRs.length; if7++) {
         var gf = String(n(fechRs[if7].projeto_group_id))
         fechadas7[gf] = (fechadas7[gf] || 0) + 1
+        if (!fechadasDetalhe[gf]) fechadasDetalhe[gf] = []
+        fechadasDetalhe[gf].push({
+          idb: n(fechRs[if7].id_bitrix),
+          tit: String(fechRs[if7].titulo || ''),
+          fe: msDe(fechRs[if7].fechada_em),
+          rnome: String(fechRs[if7].responsavel_nome || ''),
+        })
       }
+      var chavesF = Object.keys(fechadasDetalhe)
+      for (var cf = 0; cf < chavesF.length; cf++) {
+        fechadasDetalhe[chavesF[cf]].sort(function (a, b) {
+          var fa = a.fe === null ? 0 : a.fe
+          var fb = b.fe === null ? 0 : b.fe
+          if (fa !== fb) return fb - fa
+          return b.idb - a.idb
+        })
+      }
+      var prontaF = {}
+      for (var cf2 = 0; cf2 < chavesF.length; cf2++) {
+        var arrF = fechadasDetalhe[chavesF[cf2]]
+        var outF = []
+        for (var ff = 0; ff < arrF.length; ff++) {
+          var titF = mascararTitulo(arrF[ff].idb, arrF[ff].tit, telaPrivada)
+          outF.push({
+            idb: arrF[ff].idb,
+            titulo: titF,
+            rnome: arrF[ff].rnome,
+            fechada: arrF[ff].fe === null ? '' : rotuloDiaMs(arrF[ff].fe),
+          })
+        }
+        prontaF[chavesF[cf2]] = outF
+      }
+      fechadasDetalhe = prontaF
     } catch (errF7) {
       $app.logger().warn('bhc tv: fechadas 7d falharam', 'erro', String(errF7))
     }
@@ -929,6 +1299,12 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       carga.sort(function (a, b) {
         return b.abertas - a.abertas
       })
+      // PERCENTUAL DA FILA (26/11/2026): "118" nao diz se e muito; "78%" diz.
+      // O denominador e o TOTAL do recorte, nao o top 6 — senao a soma das
+      // barras passaria de 100%.
+      for (var ipc = 0; ipc < carga.length; ipc++) {
+        carga[ipc].pct = A.abertas > 0 ? pc(carga[ipc].abertas, A.abertas) : null
+      }
       var topo = carga.slice(0, 6)
       var concentracao = A.abertas > 0 && carga.length ? pc(carga[0].abertas, A.abertas) : null
       var ad = aderenciaDe(gid)
@@ -1000,6 +1376,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         carga_restante: Math.max(0, carga.length - topo.length),
         concentracao_pct: concentracao,
         serie: serie,
+        serie_dias: serie.length,
         risco: risco.slice(0, 4),
         fechadas_30d: 0,
       }
@@ -1018,11 +1395,18 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
     function montarGantt(tarefas, privada) {
       var comPrazo = []
-      var semPrazo = 0
+      var semPrazo = []
       for (var i = 0; i < tarefas.length; i++) {
-        if (tarefas[i].pz === null) semPrazo++
+        if (tarefas[i].pz === null) semPrazo.push(tarefas[i])
         else comPrazo.push(tarefas[i])
       }
+      // sem prazo também tem ordem: a mais antiga primeiro
+      semPrazo.sort(function (a, b) {
+        var ca = a.cr === null ? 9e15 : a.cr
+        var cb = b.cr === null ? 9e15 : b.cr
+        if (ca !== cb) return ca - cb
+        return a.idb - b.idb
+      })
       comPrazo.sort(function (a, b) {
         if (a.pz !== b.pz) return a.pz - b.pz
         return a.idb - b.idb
@@ -1038,35 +1422,78 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         if (t.cr !== null && t.cr > t.pz) inicio = t.pz
         if (de === null || inicio < de) de = inicio
         if (ate === null || t.pz > ate) ate = t.pz
+        var titG = tituloDe(t, privada)
         itens.push({
           id: t.idb,
-          titulo: tituloDe(t, privada),
+          titulo: titG,
+          sem_descricao: titG === '',
           inicio_ms: inicio,
           fim_ms: t.pz,
           inicio: rotuloDiaMs(inicio),
           fim: rotuloDiaMs(t.pz),
           atraso_dias: atrasoDias(t, agora),
           vencida: t.pz < agora,
+          // VERMELHO SÓ É PRAZO VENCIDO (2026-11-26). A cor sai do tom, que o
+          // servidor decide: quem vence hoje é âmbar, quem ainda tem prazo é
+          // azul. Antes a tarefa sem prazo herdava vermelho sem ter vencido.
+          tom: t.pz < agora ? 'vencida' : diaLocal(t.pz) <= hojeDia ? 'hoje' : 'futuro',
           resp: t.rnome,
+        })
+      }
+      // SEM PRAZO no fim, sem barra de eixo: cinza tracejada e o rótulo na
+      // coluna do prazo. Antes estas tarefas não apareciam no gantt; esconder
+      // 24 de 151 era mentir sobre o tamanho da fila.
+      var semPrazoItens = []
+      for (var k = 0; k < semPrazo.length && k < TETO_GANTT_SEM_PRAZO; k++) {
+        var sp = semPrazo[k]
+        var titS = tituloDe(sp, privada)
+        semPrazoItens.push({
+          id: sp.idb,
+          titulo: titS,
+          sem_descricao: titS === '',
+          criada: sp.cr === null ? '' : rotuloDiaMs(sp.cr),
+          idade: sp.idade,
+          resp: sp.rnome,
         })
       }
       return {
         itens: itens,
+        sem_prazo_itens: semPrazoItens,
         com_prazo: comPrazo.length,
-        sem_prazo: semPrazo,
+        sem_prazo: semPrazo.length,
         restantes: Math.max(0, comPrazo.length - itens.length),
+        restantes_sem_prazo: Math.max(0, semPrazo.length - semPrazoItens.length),
         janela_de: de,
         janela_ate: ate,
       }
     }
 
     function montarKanbanPrazo(tarefas, privada) {
+      // ORDEM FIXA (2026-11-26): Vencida, Vence hoje, Até 7, Até 30, Depois de
+      // 30, SEM PRAZO. A coluna SEM PRAZO existe porque 24 tarefas do 331 não
+      // apareciam em coluna nenhuma: a soma das colunas tem que dar o total.
       var cols = [
-        { chave: 'vencida', rotulo: 'Vencida', total: 0, itens: [], restantes: 0 },
-        { chave: 'hoje', rotulo: 'Vence hoje', total: 0, itens: [], restantes: 0 },
-        { chave: '7d', rotulo: 'Até 7 dias', total: 0, itens: [], restantes: 0 },
-        { chave: '30d', rotulo: 'Até 30 dias', total: 0, itens: [], restantes: 0 },
-        { chave: 'depois', rotulo: 'Depois de 30 dias', total: 0, itens: [], restantes: 0 },
+        { chave: 'vencida', rotulo: 'Vencida', total: 0, itens: [], restantes: 0, tom: 'vermelho' },
+        { chave: 'hoje', rotulo: 'Vence hoje', total: 0, itens: [], restantes: 0, tom: 'ambar' },
+        { chave: '7d', rotulo: 'Até 7 dias', total: 0, itens: [], restantes: 0, tom: 'neutro' },
+        { chave: '30d', rotulo: 'Até 30 dias', total: 0, itens: [], restantes: 0, tom: 'neutro' },
+        {
+          chave: 'depois',
+          rotulo: 'Depois de 30 dias',
+          total: 0,
+          itens: [],
+          restantes: 0,
+          tom: 'neutro',
+        },
+        {
+          chave: 'sem_prazo',
+          rotulo: 'Sem prazo',
+          total: 0,
+          itens: [],
+          restantes: 0,
+          tom: 'cinza',
+          nota: 'sem data no Bitrix',
+        },
       ]
       var porChave = {
         vencida: cols[0],
@@ -1074,16 +1501,16 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         '7d': cols[2],
         '30d': cols[3],
         depois: cols[4],
+        sem_prazo: cols[5],
       }
       var semPrazo = 0
       for (var i = 0; i < tarefas.length; i++) {
         var t = tarefas[i]
+        var ch = ''
         if (t.pz === null) {
           semPrazo++
-          continue
-        }
-        var ch = ''
-        if (t.pz < agora) ch = 'vencida'
+          ch = 'sem_prazo'
+        } else if (t.pz < agora) ch = 'vencida'
         else {
           var d = diaLocal(t.pz) - hojeDia
           if (d <= 0) ch = 'hoje'
@@ -1094,11 +1521,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var col = porChave[ch]
         col.total++
         if (col.itens.length < TETO_COLUNA) {
+          var titK = tituloDe(t, privada)
           col.itens.push({
             id: t.idb,
-            titulo: tituloDe(t, privada),
+            titulo: titK,
+            sem_descricao: titK === '',
             resp: t.rnome,
-            prazo: rotuloDiaMs(t.pz),
+            criada: t.cr === null ? '' : rotuloDiaMs(t.cr),
+            prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
             atraso_dias: atrasoDias(t, agora),
           })
         } else col.restantes++
@@ -1116,56 +1546,104 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     }
 
     function montarKanbanBasico(tarefas, privada, gid) {
+      // REGRAS NOVAS (2026-11-26) — a coluna Nova existia e vivia zerada porque
+      // o portal não usa o status 1. Agora NOVA = criada HOJE (fuso -03),
+      // qualquer status do Bitrix. Cada tarefa cai em UMA coluna só.
       var defs = [
-        { chave: 'nova', rotulo: 'Nova', st: 1 },
-        { chave: 'pendente', rotulo: 'Pendente', st: 2 },
-        { chave: 'andamento', rotulo: 'Em andamento', st: 3 },
-        { chave: 'quase', rotulo: 'Quase concluída', st: 4 },
+        { chave: 'nova', rotulo: 'Nova', tom: 'neutro', nota: 'criada hoje' },
+        {
+          chave: 'pendente',
+          rotulo: 'Pendentes e atrasados',
+          tom: 'vermelho',
+          nota: 'status 2 com prazo vencido',
+        },
+        { chave: 'andamento', rotulo: 'Em andamento', tom: 'azul', nota: 'status 3, 4 ou 6' },
+        {
+          chave: 'no_prazo',
+          rotulo: 'Pendentes no prazo ou sem prazo',
+          tom: 'neutro',
+          nota: 'status 2 com prazo futuro ou sem prazo',
+        },
+        {
+          chave: 'concluida',
+          rotulo: 'Concluída',
+          tom: 'verde',
+          nota: 'fechadas nos últimos 7 dias',
+        },
       ]
       var cols = []
       for (var d = 0; d < defs.length; d++) {
         cols.push({
           chave: defs[d].chave,
           rotulo: defs[d].rotulo,
-          status: defs[d].st,
+          tom: defs[d].tom,
+          nota: defs[d].nota,
           total: 0,
           itens: [],
           restantes: 0,
         })
       }
+      var cNova = cols[0]
+      var cPend = cols[1]
+      var cAnd = cols[2]
+      var cPrazo = cols[3]
+      var cConc = cols[4]
       var fora = 0
       for (var i = 0; i < tarefas.length; i++) {
         var t = tarefas[i]
         var col = null
-        for (var c = 0; c < cols.length; c++) if (cols[c].status === t.st) col = cols[c]
-        if (!col) {
+        // 1) criada HOJE manda sobre o status
+        if (t.cr !== null && diaLocal(t.cr) === hojeDia) col = cNova
+        // 2) em andamento: status 3/4/6. O campo ultimo_comentario_em existe em
+        //    bhc_tarefas mas está VAZIO em 100% da base (0 de 7.004 linhas: a
+        //    coleta não traz comentário), então "teve interação no chat" ainda
+        //    não é medível — fica pendência e a coluna usa o status.
+        else if (t.st === 3 || t.st === 4 || t.st === 6) col = cAnd
+        else if (t.st === 2) col = t.pz !== null && t.pz < agora ? cPend : cPrazo
+        else {
           fora++
           continue
         }
         col.total++
         if (col.itens.length < TETO_COLUNA) {
+          var titB = tituloDe(t, privada)
           col.itens.push({
             id: t.idb,
-            titulo: tituloDe(t, privada),
+            titulo: titB,
+            sem_descricao: titB === '',
             resp: t.rnome,
+            criada: t.cr === null ? '' : rotuloDiaMs(t.cr),
             prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
             atraso_dias: atrasoDias(t, agora),
             fila_dias: t.idade,
           })
         } else col.restantes++
       }
-      // 5ª coluna: concluídas nos últimos 7 dias. A fila aberta nunca tem
-      // status 'Concluída', então uma coluna lida só das abertas ficaria
-      // eternamente em zero — e zero eterno não informa nada.
-      cols.push({
-        chave: 'concluida',
-        rotulo: 'Concluída',
-        status: 5,
-        total: fechadas7[String(gid)] || 0,
-        itens: [],
-        restantes: 0,
-        nota: 'fechadas nos últimos 7 dias',
-      })
+      for (var c2 = 0; c2 < cols.length; c2++) {
+        cols[c2].itens.sort(function (a, b) {
+          var fa = a.fila_dias === null || a.fila_dias === undefined ? -1 : a.fila_dias
+          var fb = b.fila_dias === null || b.fila_dias === undefined ? -1 : b.fila_dias
+          if (fa !== fb) return fb - fa
+          return a.id - b.id
+        })
+      }
+      // CONCLUÍDA: sai do registro fechado, com descrição mascarada e data de
+      // fechamento — antes a coluna mostrava só o ID.
+      var fechados = fechadasDetalhe[String(gid)] || []
+      for (var f = 0; f < fechados.length; f++) {
+        cConc.total++
+        if (cConc.itens.length < TETO_COLUNA) {
+          cConc.itens.push({
+            id: fechados[f].idb,
+            titulo: fechados[f].titulo,
+            sem_descricao: fechados[f].titulo === '',
+            resp: fechados[f].rnome,
+            fechado: fechados[f].fechada,
+            atraso_dias: null,
+            fila_dias: null,
+          })
+        } else cConc.restantes++
+      }
       return { colunas: cols, outros_status: fora, total: tarefas.length }
     }
 
@@ -1257,7 +1735,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           rec.kanban_prazo = montarKanbanPrazo(bloco.tarefas, telaPrivada)
         else if (tpl === 'kanban_basico')
           rec.kanban_basico = montarKanbanBasico(bloco.tarefas, telaPrivada, gx)
-        else if (tpl === 'grafico') rec.grafico = montarGrafico(bloco.tarefas)
+        else if (tpl === 'grafico') rec.grafico = montarGrafico(bloco.tarefas, gx)
         else if (tpl === 'lista_escada') rec.lista_escada = montarLista(bloco.tarefas, telaPrivada)
       }
       conjunto.grupos[String(gx)] = rec

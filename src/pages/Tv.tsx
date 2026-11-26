@@ -53,24 +53,42 @@ type Template = 'resumo' | 'gantt' | 'kanban_prazo' | 'kanban_basico' | 'grafico
 type ItemTarefa = {
   id: number
   titulo: string
+  sem_descricao?: boolean
   resp: string
   prazo?: string
   criada?: string
+  fechado?: string
   atraso_dias: number | null
   fila_dias?: number | null
 }
+type GanttItem = {
+  id: number
+  titulo: string
+  /* título que a máscara não reduziu a nada útil: a parede escreve
+     "sem descrição" em itálico cinza, não uma linha em branco */
+  sem_descricao?: boolean
+  inicio: string
+  fim: string
+  inicio_ms: number
+  fim_ms: number
+  atraso_dias: number | null
+  vencida: boolean
+  /* cor da barra decidida pelo SERVIDOR: vermelho só é prazo vencido,
+     âmbar vence hoje, azul ainda no prazo */
+  tom?: 'vencida' | 'hoje' | 'futuro'
+  resp: string
+}
+type GanttSemPrazo = {
+  id: number
+  titulo: string
+  sem_descricao?: boolean
+  criada: string
+  idade: number | null
+  resp: string
+}
 type Gantt = {
-  itens: {
-    id: number
-    titulo: string
-    inicio: string
-    fim: string
-    inicio_ms: number
-    fim_ms: number
-    atraso_dias: number | null
-    vencida: boolean
-    resp: string
-  }[]
+  itens: GanttItem[]
+  sem_prazo_itens?: GanttSemPrazo[]
   com_prazo: number
   sem_prazo: number
   restantes: number
@@ -85,18 +103,40 @@ type Kanban = {
     itens: ItemTarefa[]
     restantes: number
     nota?: string
+    /* cor do cabeçalho definida pelo SERVIDOR: o vermelho de "Pendentes e
+       atrasados" e o azul de "Em andamento" são regra de produto, não gosto
+       de tela — a parede de um projeto não pode discordar da de outro */
+    tom?: 'vermelho' | 'azul' | 'neutro' | 'cinza' | 'verde'
   }[]
   sem_prazo?: number
   outros_status?: number
   total: number
 }
+type Barras = {
+  criadas: { dia: string; total: number }[]
+  criadas_total: number
+  mes: { dia: string; abertas: number; fechadas: number }[]
+  mes_rotulo: string
+  mes_abertas: number
+  mes_fechadas: number
+  mes_dias: number
+  movimentadas: null
+  movimentadas_nota: string
+}
 type Grafico = {
   status: { rotulo: string; total: number }[]
-  responsaveis: { nome: string; total: number; vencidas: number }[]
+  responsaveis: { nome: string; total: number; vencidas: number; pct?: number | null }[]
   responsaveis_restantes: number
   total: number
+  barras?: Barras
 }
-type Lista = { itens: ItemTarefa[]; total: number; restantes: number }
+type ColunaLista = { chave: string; rotulo: string; total: number; itens: ItemTarefa[]; nota?: string }
+type Lista = {
+  itens: ItemTarefa[]
+  colunas?: ColunaLista[]
+  total: number
+  restantes: number
+}
 type Numeros = {
   abertas: number
   vencidas: number
@@ -137,10 +177,11 @@ type Agregados = {
   numeros: Numeros
   aging: { faixa: string; rotulo: string; total: number; tom: string }[]
   aging_sem_idade?: number
-  carga: { nome: string; abertas: number; vencidas: number }[]
+  carga: { nome: string; abertas: number; vencidas: number; pct?: number | null }[]
   carga_restante: number
   concentracao_pct: number | null
   serie: { data: string; abertas: number }[]
+  serie_dias?: number
   risco: { texto: string; tom: string }[]
   vazio: boolean
   total_recorte: number
@@ -245,7 +286,15 @@ function Caixa({
     </section>
   )
 }
-function Linha({ children, className }: { children: React.ReactNode; className?: string }) {
+function Linha({
+  children,
+  className,
+  style,
+}: {
+  children: React.ReactNode
+  className?: string
+  style?: React.CSSProperties
+}) {
   const itens = Children.toArray(children)
   if (!itens.length) return null
   return (
@@ -255,6 +304,7 @@ function Linha({ children, className }: { children: React.ReactNode; className?:
         gap: '0.9vw',
         gridTemplateColumns: `repeat(${itens.length}, minmax(0, 1fr))`,
         gridAutoRows: 'minmax(0, 1fr)',
+        ...(style || {}),
       }}
     >
       {itens}
@@ -962,6 +1012,15 @@ function Resumo({
                         {c.vencidas} atrasada{c.vencidas > 1 ? 's' : ''}
                       </span>
                     ) : null}
+                    {/* PERCENTUAL DA FILA (26/11/2026): o número cru não diz se
+                        é muito. 118 sozinho é "muita tarefa"; 78% é "o
+                        projeto depende de uma pessoa" — é essa a leitura. */}
+                    <span
+                      className="shrink-0 text-right font-bold leading-none tabular-nums"
+                      style={{ fontSize: fs(1.9, 0.78, 1.35), color: '#94a3b8', minWidth: '3em' }}
+                    >
+                      {c.pct === null || c.pct === undefined ? '' : `${c.pct}%`}
+                    </span>
                     <span
                       className="shrink-0 text-right font-bold leading-none tabular-nums"
                       style={{ fontSize: fs(3.1, 1.15, 2.3), minWidth: '2em' }}
@@ -988,55 +1047,20 @@ function Resumo({
         ) : null}
       </Linha>
 
-      <Linha className="min-h-0 flex-1">
-        {ligado('serie') ? (
+      {/* O CARD "O QUE EXPLICA OS NÚMEROS" SAIU (tarefa da DONA, 26/11/2026).
+          Ele repetia em texto os mesmos números que os cards acima já mostram
+          como número — numa parede, texto que repete número ocupa o espaço que
+          falta para o gráfico. Sem ele a linha do backlog fica com a largura
+          toda e as duas faixas (aging+carga e série) esticam até o rodapé. */}
+      {ligado('serie') ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Caixa
             titulo={ehGeral ? 'Backlog do painel ao longo do tempo' : 'Backlog ao longo do tempo'}
           >
-            <Serie itens={dados.serie || []} />
+            <Serie itens={dados.serie || []} dias={dados.serie_dias} />
           </Caixa>
-        ) : null}
-
-        {ligado('risco') ? (
-          <Caixa titulo="O que explica os números">
-            {dados.risco.length ? (
-              <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-                {dados.risco.map((r) => (
-                  <li
-                    key={r.texto}
-                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                    style={{ gap: '0.6vw' }}
-                  >
-                    <span
-                      className="shrink-0 rounded-full"
-                      style={{
-                        backgroundColor: corDeTom(r.tom),
-                        width: '0.9vh',
-                        height: '0.9vh',
-                        minWidth: '8px',
-                        minHeight: '8px',
-                      }}
-                    />
-                    <span
-                      className="min-w-0 flex-1 font-medium leading-tight"
-                      style={{ fontSize: fs(2.1, 0.9, 1.5) }}
-                    >
-                      {r.texto}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p
-                className="min-w-0 font-medium leading-tight"
-                style={{ fontSize: fs(2.1, 0.9, 1.5), color: VERDE }}
-              >
-                Sem atraso, sem prazo faltando e carga distribuída nesta coleta.
-              </p>
-            )}
-          </Caixa>
-        ) : null}
-      </Linha>
+        </div>
+      ) : null}
     </>
   )
 }
@@ -1083,25 +1107,148 @@ function Numero({
   )
 }
 
-/* Série sem biblioteca: uma parede precisa de direção, não de tooltip. */
-function Serie({ itens }: { itens: { data: string; abertas: number }[] }) {
-  if (itens.length < 2) {
+/* ESCADA ROLANTE (26/11/2026): rolagem vertical contínua, ~1 linha a cada 2 s,
+   volta ao início no fim. Vale para a lista e para kanban/gantt quando o
+   conteúdo passa da altura da tela.
+ *
+ * POR QUE NÃO scrollTop nem CSS: scrollTop com step de 2 s salta (a parede lê
+ * de longe e o salto parece falha); a animação tem que ser CONTÍNUA, então o
+ * movimento é `transform: translateY` com transição linear do MESMO tempo do
+ * passo — um passo termina exatamente quando o próximo começa.
+ *
+ * ARMADILHA QUE CUSTA A TELA INTEIRA: a tela redesenha a cada 1 s por causa do
+ * relógio do cabeçalho. Se o efeito dependesse de `children`, ele reiniciaria a
+ * cada segundo e a escada nunca sairia do lugar — por isso a dependência é só
+ * `passoPx` + `versao` (um número), nunca o conteúdo. */
+function Rolagem({
+  children,
+  className,
+  gap,
+  versao = 0,
+  passoPx,
+}: {
+  children: React.ReactNode
+  className?: string
+  gap?: string
+  versao?: number
+  passoPx?: number
+}) {
+  const caixa = useRef<HTMLDivElement | null>(null)
+  const conteudo = useRef<HTMLDivElement | null>(null)
+  const [est, setEst] = useState({ y: 0, anim: true, max: 0 })
+  useEffect(() => {
+    let y = 0
+    let subindo = true
+    const t = window.setInterval(() => {
+      const c = caixa.current
+      const k = conteudo.current
+      if (!c || !k) return
+      const max = Math.max(0, k.scrollHeight - c.clientHeight)
+      if (max <= 2) {
+        y = 0
+        setEst({ y: 0, anim: false, max: 0 })
+        return
+      }
+      if (!subindo) {
+        // fim da lista: volta ao topo SEM animação (senão a volta seria uma
+        // subida gigante e ilegível) e retoma o passo seguinte
+        subindo = true
+        y = 0
+        setEst({ y: 0, anim: false, max })
+        return
+      }
+      const umaLinha = (k.firstElementChild as HTMLElement | null)?.getBoundingClientRect().height
+      const passo = Math.max(12, passoPx ?? (umaLinha ? umaLinha + 3 : 24))
+      if (y + passo >= max) {
+        subindo = false
+        y = max
+        setEst({ y: max, anim: true, max })
+      } else {
+        y += passo
+        setEst({ y, anim: true, max })
+      }
+    }, 2000)
+    return () => window.clearInterval(t)
+  }, [passoPx, versao])
+  return (
+    <div ref={caixa} className={`relative min-h-0 min-w-0 overflow-hidden ${className || ''}`}>
+      <div
+        ref={conteudo}
+        className="flex min-w-0 flex-col"
+        style={{
+          gap: gap || '0.22vh',
+          transform: `translateY(${-est.y}px)`,
+          transition: est.anim ? 'transform 2s linear' : 'none',
+          willChange: 'transform',
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/* Série sem biblioteca: uma parede precisa de direção, não de tooltip.
+ *
+ * O BUG DA ÁREA EM BRANCO (corrigido em 26/11/2026): as barras usavam
+ * `height: N%` dentro de uma coluna de altura automática. Percentual de altura
+ * em pai de altura automática resolve para auto, então as barras nasciam com
+ * zero de altura — o card existia, o gráfico não. Agora é um SVG posicionado em
+ * `absolute inset-0`, que não depende de percentual de altura do pai.
+ *
+ * ESTADO HONESTO: com 1 coleta não existe "linha" — existe um número. Com 2+
+ * pontos a linha aparece; com menos de 5 dias o card DIZ que o histórico é
+ * curto, em vez de deixar o leitor supor tendência onde há três pontos. */
+function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; dias?: number }) {
+  if (!itens.length) {
     return (
-      <div className="text-slate-400" style={{ fontSize: fs(2, 0.9, 1.4) }}>
-        {itens.length === 1
-          ? `Primeira coleta: ${itens[0].abertas} em aberto. A tendência aparece na segunda.`
-          : 'Sem série ainda: a segunda coleta liga a linha.'}
+      <div className="flex min-h-0 flex-1 items-center">
+        <p className="text-slate-400" style={{ fontSize: fs(2, 0.9, 1.4) }}>
+          Sem série ainda: a primeira coleta grava o primeiro ponto.
+        </p>
       </div>
     )
   }
-  const teto = Math.max(...itens.map((i) => i.abertas), 1)
-  const piso = Math.min(...itens.map((i) => i.abertas))
-  const primeira = itens[0].abertas
   const ultima = itens[itens.length - 1].abertas
+  const primeira = itens[0].abertas
   const delta = ultima - primeira
   const cor = delta > 0 ? VERMELHO : delta < 0 ? VERDE : '#94a3b8'
+  const n = dias ?? itens.length
+  const curto = n < 5
+
+  if (itens.length === 1) {
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-center gap-[0.6vh]">
+        <div className="flex items-baseline gap-3">
+          <span
+            className="font-extrabold leading-none tabular-nums"
+            style={{ fontSize: fs(7, 2.2, 4.6) }}
+          >
+            {ultima}
+          </span>
+          <span className="font-semibold text-slate-400" style={{ fontSize: fs(2.1, 0.9, 1.5) }}>
+            em aberto em {itens[0].data}
+          </span>
+        </div>
+        <p className="text-slate-500" style={{ fontSize: fs(1.9, 0.85, 1.3) }}>
+          Histórico curto: 1 dia. A linha aparece na segunda coleta.
+        </p>
+      </div>
+    )
+  }
+
+  const teto = Math.max(...itens.map((i) => i.abertas))
+  const piso = Math.min(...itens.map((i) => i.abertas))
+  const folga = Math.max(1, teto - piso)
+  const pontos = itens
+    .map((i, idx) => {
+      const x = itens.length === 1 ? 50 : (idx / (itens.length - 1)) * 100
+      const y = 92 - ((i.abertas - piso) / folga) * 78
+      return `${x.toFixed(2)},${y.toFixed(2)}`
+    })
+    .join(' ')
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col justify-end gap-[0.4vh] overflow-hidden">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.4vh] overflow-hidden">
       <div className="flex shrink-0 items-baseline gap-3">
         <span
           className="font-extrabold leading-none tabular-nums"
@@ -1112,28 +1259,50 @@ function Serie({ itens }: { itens: { data: string; abertas: number }[] }) {
         <span className="truncate font-semibold" style={{ fontSize: fs(2, 0.85, 1.5), color: cor }}>
           {delta === 0 ? 'estável' : delta > 0 ? `+${delta} no período` : `${delta} no período`}
         </span>
+        {curto ? (
+          <span
+            className="ml-auto shrink-0 rounded-md bg-slate-800 px-2 font-semibold uppercase text-slate-300"
+            style={{ fontSize: fs(1.6, 0.68, 1.1), letterSpacing: '0.04em' }}
+            title="Poucos dias coletados: a linha existe, mas ainda não é tendência"
+          >
+            histórico curto: {n} {n === 1 ? 'dia' : 'dias'}
+          </span>
+        ) : null}
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 items-end gap-1">
-        {itens.map((i) => {
-          const altura = ((i.abertas - piso * 0.9) / (teto - piso * 0.9 || 1)) * 100
-          return (
-            <div key={i.data} className="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-1">
-              <div
-                className="w-full rounded-t"
-                style={{
-                  height: `${Math.max(6, altura)}%`,
-                  backgroundColor: i === itens[itens.length - 1] ? '#38bdf8' : '#334155',
-                }}
-              />
-              <span
-                className="w-full truncate text-center text-slate-500"
-                style={{ fontSize: fs(1.2, 0.55, 0.95) }}
-              >
-                {i.data}
-              </span>
-            </div>
-          )
-        })}
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <svg
+          className="absolute inset-0 h-full w-full"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <line x1="0" y1="92" x2="100" y2="92" stroke="#334155" strokeWidth="1" />
+          <polyline
+            points={`0,92 ${pontos} 100,92`}
+            fill="rgba(56,189,248,0.10)"
+            stroke="none"
+          />
+          <polyline
+            points={pontos}
+            fill="none"
+            stroke={AZUL}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+      <div className="flex shrink-0 items-center justify-between">
+        {itens.map((i, idx) => (
+          <span
+            key={`${i.data}-${idx}`}
+            className="truncate text-slate-500"
+            style={{ fontSize: fs(1.5, 0.6, 1.05) }}
+          >
+            {i.data}
+          </span>
+        ))}
       </div>
     </div>
   )
@@ -1213,7 +1382,7 @@ function GanttSlide({ dados }: { dados: Agregados }) {
               : ''
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.25vh' }}>
+      <Rolagem className="flex-1" versao={g.itens.length + g.restantes} gap="0.25vh">
         {g.itens.map((it) => {
           const largura = Math.max(0.6, ((it.fim_ms - it.inicio_ms) / janela) * 100)
           const esquerda = Math.max(
@@ -1228,22 +1397,23 @@ function GanttSlide({ dados }: { dados: Agregados }) {
             >
               <span
                 className="min-w-0 shrink-0 truncate text-slate-300"
-                style={{ width: '34%', fontSize: fs(1.75, 0.74, 1.25) }}
+                style={{ width: '30%', fontSize: fs(1.55, 0.66, 1.1) }}
                 title={`#${it.id} ${it.titulo}`}
               >
-                <span className="font-mono text-slate-500">#{it.id}</span> {it.titulo}
+                <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+                {it.titulo ? it.titulo : <span className="italic text-slate-500">sem descrição</span>}
               </span>
               <span
                 className="relative h-full min-h-0 min-w-0 flex-1 overflow-hidden rounded bg-slate-800/50"
-                style={{ minHeight: '1.4vh' }}
+                style={{ minHeight: '1.5vh' }}
               >
                 <span
                   className="absolute top-0 h-full rounded"
                   style={{
                     left: `${esquerda}%`,
                     width: `${largura}%`,
-                    backgroundColor: it.vencida ? VERMELHO : AZUL,
-                    opacity: it.vencida ? 0.95 : 0.85,
+                    backgroundColor: corBarra(it),
+                    opacity: 0.9,
                   }}
                 />
                 {posHoje > 0 && posHoje < 100 ? (
@@ -1254,11 +1424,11 @@ function GanttSlide({ dados }: { dados: Agregados }) {
                 ) : null}
               </span>
               <span
-                className="shrink-0 text-right font-semibold tabular-nums"
+                className="shrink-0 truncate text-right font-semibold tabular-nums"
                 style={{
-                  width: '9%',
-                  fontSize: fs(1.6, 0.68, 1.1),
-                  color: it.vencida ? VERMELHO : '#94a3b8',
+                  width: G_FIM,
+                  fontSize: fsMini,
+                  color: corBarra(it) === AZUL ? '#94a3b8' : corBarra(it),
                 }}
               >
                 {it.vencida && it.atraso_dias !== null ? `${it.atraso_dias}d` : it.fim}
@@ -1266,8 +1436,112 @@ function GanttSlide({ dados }: { dados: Agregados }) {
             </div>
           )
         })}
+        {/* SEM PRAZO no fim, cinza TRACEJADA: antes estas tarefas não apareciam
+            no gantt — esconder 24 de 151 era mentir sobre o tamanho da fila —
+            e, quando apareciam em outro lugar, saíam vermelhas sem ter vencido. */}
+        {semPrazo.map((it) => (
+          <div
+            key={`sp-${it.id}`}
+            className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+            style={{ gap: '0.55vw' }}
+          >
+            <span
+              className="shrink-0 truncate font-mono text-slate-600"
+              style={{ width: G_ID, fontSize: fsMini }}
+            >
+              #{it.id}
+            </span>
+            <span className="min-w-0 shrink-0 text-slate-400" style={{ width: G_DESC }}>
+              <TituloTarefa it={it} tamanho={fsTitulo} />
+            </span>
+            <span className="flex min-h-0 min-w-0 flex-1 items-center">
+              <span className="w-full" style={{ borderTop: '2px dashed #475569', height: 0 }} />
+            </span>
+            <span
+              className="shrink-0 truncate text-right font-semibold uppercase text-slate-500"
+              style={{ width: G_FIM, fontSize: fsMini, letterSpacing: '0.05em' }}
+            >
+              sem prazo
+            </span>
+          </div>
+        ))}
+      </div>
+      {/* LEGENDA DE COR: cor com significado fixo precisa do nome ao lado. A
+          faixa de aging é neutra de propósito; esta não é. */}
+      <div
+        className="flex shrink-0 flex-wrap items-center gap-[1.1vw] pt-[0.2vh] text-slate-400"
+        style={{ fontSize: fsMini }}
+      >
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block rounded"
+            style={{ width: '1.4vw', height: '0.8vh', backgroundColor: VERMELHO }}
+          />
+          prazo vencido
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block rounded"
+            style={{ width: '1.4vw', height: '0.8vh', backgroundColor: AMBAR }}
+          />
+          vence hoje
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block rounded"
+            style={{ width: '1.4vw', height: '0.8vh', backgroundColor: AZUL }}
+          />
+          ainda no prazo
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block"
+            style={{ width: '1.4vw', borderTop: '2px dashed #475569' }}
+          />
+          sem prazo no Bitrix
+        </span>
       </div>
     </>
+  )
+}
+const CORES_TOM: Record<string, string> = {
+  vermelho: VERMELHO,
+  ambar: AMBAR,
+  azul: AZUL,
+  verde: VERDE,
+  cinza: '#64748b',
+  neutro: '#94a3b8',
+}
+function corDoTom(tom?: string): string {
+  return CORES_TOM[tom || ''] || '#94a3b8'
+}
+
+/* Linha de item do kanban: UM formato para todas as colunas (ID + descrição +
+   rodapé). Antes a coluna Concluída mostrava só o ID porque a linha não tinha
+   o campo; agora o rodapé troca de assunto conforme a coluna — prazo em aberto,
+   data de fechamento em Concluída. */
+function ItemDoKanban({ it, tamanho }: { it: ItemTarefa; tamanho: string }) {
+  const rodape = [
+    it.resp,
+    it.fechado ? `fechada ${it.fechado}` : it.prazo ? `prazo ${it.prazo}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden rounded-md bg-slate-800/70"
+      style={{ padding: '0.2vh 0.32vw' }}
+    >
+      <span className="min-w-0 truncate font-medium text-slate-200" title={it.titulo}>
+        <span className="font-mono" style={{ fontSize: tamanho, color: '#64748b' }}>
+          #{it.id}
+        </span>{' '}
+        <TituloTarefa it={it} tamanho={tamanho} />
+      </span>
+      <span className="min-w-0 truncate text-slate-500" style={{ fontSize: fs(1.18, 0.54, 0.88) }}>
+        {rodape || '—'}
+      </span>
+    </div>
   )
 }
 
@@ -1275,13 +1549,14 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
   const k = dados.kanban
   if (!k) return <SemPayload nome="Kanban" />
   const porPrazo = dados.template === 'kanban_prazo'
+  const fsTitulo = fs(1.42, 0.6, 0.98)
   return (
     <>
       <Legenda
         esquerda={
           porPrazo
             ? 'Cada coluna é o prazo da tarefa · vermelho é o que já venceu'
-            : 'Cada coluna é o status no Bitrix · a última conta o que fechou em 7 dias'
+            : 'Cada coluna é a situação da tarefa · a última conta o que fechou em 7 dias'
         }
         direita={
           porPrazo
@@ -1293,41 +1568,42 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
               : `${k.total} em aberto`
         }
       />
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.45vw' }}>
         {k.colunas.map((col) => {
-          const tom =
-            col.chave === 'vencida'
-              ? VERMELHO
-              : col.chave === 'concluida'
-                ? VERDE
-                : col.chave === 'hoje'
-                  ? AMBAR
-                  : '#475569'
+          /* A COR DO CABEÇALHO VEM DO SERVIDOR (tom): vermelho de "Pendentes e
+             atrasados" e azul de "Em andamento" são regra de produto, não
+             gosto de tela. Sem `tom` (payload antigo), cai no cinza. */
+          const tom = corDoTom(col.tom)
           return (
             <section
               key={col.chave}
               className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-900/60"
-              style={{ borderColor: tom, padding: '0.7vh 0.55vw' }}
+              style={{ borderColor: tom, padding: '0.55vh 0.4vw' }}
             >
-              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.4vw]">
+              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.25vw]">
+                {/* rótulo SEM truncate: "Pendentes no prazo ou sem prazo" é
+                    informação e não pode virar "Pendentes no…"; ele quebra em
+                    duas linhas em vez de sumir */}
                 <span
-                  className="min-w-0 truncate font-bold uppercase"
-                  style={{ fontSize: fs(1.7, 0.72, 1.2), letterSpacing: '0.04em', color: tom }}
+                  className="min-w-0 font-bold uppercase leading-[1.05]"
+                  style={{
+                    fontSize: fs(1.42, 0.6, 0.98),
+                    letterSpacing: '0.03em',
+                    color: tom,
+                    wordBreak: 'break-word',
+                  }}
                   title={col.nota ? `${col.rotulo} — ${col.nota}` : col.rotulo}
                 >
                   {col.rotulo}
                 </span>
                 <span
                   className="shrink-0 font-extrabold leading-none tabular-nums"
-                  style={{ fontSize: fs(3.4, 1.2, 2.3), color: tom }}
+                  style={{ fontSize: fs(2.9, 1.05, 2), color: tom }}
                 >
                   {col.total}
                 </span>
               </div>
-              <div
-                className="mt-[0.35vh] flex min-h-0 min-w-0 flex-1 flex-col"
-                style={{ gap: '0.22vh' }}
-              >
+              <Rolagem className="mt-[0.35vh] flex-1" versao={col.total} gap="0.22vh">
                 {col.itens.length === 0 ? (
                   <span
                     className="min-w-0 truncate text-slate-600"
@@ -1339,15 +1615,20 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   col.itens.map((it) => (
                     <div
                       key={`${col.chave}-${it.id}`}
-                      className="flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden rounded-md bg-slate-800/70"
-                      style={{ padding: '0.25vh 0.4vw' }}
+                      className="flex min-w-0 shrink-0 flex-col justify-center overflow-hidden rounded-md bg-slate-800/70"
+                      style={{ padding: '0.3vh 0.4vw' }}
                     >
                       <span
                         className="min-w-0 truncate font-medium text-slate-200"
                         style={{ fontSize: fs(1.55, 0.66, 1.05) }}
-                        title={`#${it.id} ${it.titulo}`}
+                        title={`#${it.id} ${it.titulo || 'sem descrição'}`}
                       >
-                        <span className="font-mono text-slate-500">#{it.id}</span> {it.titulo}
+                        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+                        {it.titulo ? (
+                          it.titulo
+                        ) : (
+                          <span className="italic text-slate-500">sem descrição</span>
+                        )}
                       </span>
                       <span
                         className="min-w-0 truncate text-slate-500"
@@ -1366,7 +1647,7 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                     +{col.restantes} nesta coluna
                   </span>
                 ) : null}
-              </div>
+              </Rolagem>
             </section>
           )
         })}
@@ -1384,8 +1665,39 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
   const C = 2 * Math.PI * R
   let acumulado = 0
   const cores = ['#38bdf8', '#f59e0b', '#22c55e', '#7c3aed', '#ef4444', '#14b8a6', '#94a3b8']
+  const b = g.barras
   return (
-    <Linha className="min-h-0 flex-1">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.9vh]">
+      {/* TRÊS GRÁFICOS DE BARRAS (tarefa da DONA, 26/11/2026). Altura em vh e
+          não em %: foi percentual de altura em pai automático que deixou o
+          gráfico de área em branco na visão principal. Aqui a barra é
+          proporção de FLEX (flex-grow), que não depende de o pai ter altura
+          definida — se o card encolher, a barra encolhe junto. */}
+      <Linha className="shrink-0" style={{ height: '32vh' }}>
+        <Caixa titulo="Criadas por dia · 14 dias">
+          <BarrasDia
+            itens={(b?.criadas || []).map((d) => ({ dia: d.dia, valor: d.total }))}
+            cor={AZUL}
+            total={b?.criadas_total ?? 0}
+            vazio="Nenhuma tarefa criada nos últimos 14 dias."
+          />
+        </Caixa>
+        <Caixa titulo="Movimentadas por dia · 14 dias">
+          <div className="flex min-h-0 flex-1 flex-col justify-center gap-[0.5vh]">
+            <span className="font-semibold text-slate-300" style={{ fontSize: fs(2, 0.85, 1.4) }}>
+              Sem este dado no Bitrix
+            </span>
+            <span className="text-slate-500" style={{ fontSize: fs(1.7, 0.72, 1.15) }}>
+              {b?.movimentadas_nota ||
+                'O Bitrix não envia a data da última interação, então este gráfico seria uma linha reta no zero.'}
+            </span>
+          </div>
+        </Caixa>
+        <Caixa titulo={`Evolução do mês · ${b?.mes_rotulo || 'mês corrente'}`}>
+          <BarrasMes itens={b?.mes || []} />
+        </Caixa>
+      </Linha>
+      <Linha className="min-h-0 flex-1">
       <Caixa titulo="Status do Bitrix">
         {!g.status.length ? (
           <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
@@ -1524,7 +1836,192 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
           </ul>
         )}
       </Caixa>
-    </Linha>
+      </Linha>
+    </div>
+  )
+}
+
+/* Barra sem biblioteca e sem percentual de altura: a coluna tem um espaço
+   vazio com flex-grow do tamanho do que FALTA e a barra com flex-grow do
+   valor. A proporção sai certa mesmo que o pai mude de altura. */
+function BarrasDia({
+  itens,
+  cor,
+  total,
+  vazio,
+}: {
+  itens: { dia: string; valor: number }[]
+  cor: string
+  total: number
+  vazio: string
+}) {
+  if (!itens.length) {
+    return (
+      <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+        {vazio}
+      </span>
+    )
+  }
+  const teto = Math.max(1, ...itens.map((i) => i.valor))
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 items-end gap-[0.25vw]">
+        {itens.map((i, idx) => (
+          <div
+            key={`${i.dia}-${idx}`}
+            className="flex h-full min-h-0 min-w-0 flex-1 flex-col justify-end"
+            title={`${i.dia}: ${i.valor}`}
+          >
+            <div style={{ flexGrow: Math.max(0, teto - i.valor), flexShrink: 1 }} />
+            <div
+              className="w-full"
+              style={{
+                flexGrow: Math.max(i.valor, 0),
+                flexBasis: i.valor > 0 ? 0 : '2px',
+                minHeight: i.valor > 0 ? 2 : 0,
+                backgroundColor: cor,
+                borderTopLeftRadius: 3,
+                borderTopRightRadius: 3,
+              }}
+            />
+            <span
+              className="w-full truncate text-center tabular-nums text-slate-300"
+              style={{ fontSize: fs(1.5, 0.6, 1) }}
+            >
+              {i.valor}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
+          {itens[0].dia}
+        </span>
+        <span className="shrink-0 font-semibold tabular-nums text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+          {total} em 14 dias
+        </span>
+        <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
+          {itens[itens.length - 1].dia}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function BarrasMes({ itens }: { itens: { dia: string; abertas: number; fechadas: number }[] }) {
+  if (!itens.length) {
+    return (
+      <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+        Sem movimento neste mês.
+      </span>
+    )
+  }
+  const teto = Math.max(1, ...itens.map((i) => Math.max(i.abertas, i.fechadas)))
+  const somaA = itens.reduce((s, i) => s + i.abertas, 0)
+  const somaF = itens.reduce((s, i) => s + i.fechadas, 0)
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 items-end gap-[0.3vw]">
+        {itens.map((i, idx) => (
+          <div
+            key={`${i.dia}-${idx}`}
+            className="flex h-full min-h-0 min-w-0 flex-1 items-end justify-center gap-[1px]"
+            title={`${i.dia}: ${i.abertas} abertas, ${i.fechadas} fechadas`}
+          >
+            <div className="flex h-full min-h-0 flex-1 flex-col justify-end">
+              <div style={{ flexGrow: Math.max(0, teto - i.abertas) }} />
+              <div
+                style={{
+                  flexGrow: Math.max(i.abertas, 0),
+                  flexBasis: i.abertas > 0 ? 0 : '2px',
+                  backgroundColor: AMBAR,
+                }}
+              />
+            </div>
+            <div className="flex h-full min-h-0 flex-1 flex-col justify-end">
+              <div style={{ flexGrow: Math.max(0, teto - i.fechadas) }} />
+              <div
+                style={{
+                  flexGrow: Math.max(i.fechadas, 0),
+                  flexBasis: i.fechadas > 0 ? 0 : '2px',
+                  backgroundColor: VERDE,
+                }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 rounded-sm" style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: AMBAR }} />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            abertas {somaA}
+          </span>
+          <span className="shrink-0 rounded-sm" style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: VERDE }} />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            fechadas {somaF}
+          </span>
+        </span>
+        <span className="shrink-0 text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
+          {itens[0].dia} a {itens[itens.length - 1].dia}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()
+  return (
+    <div
+      key={`${it.id}-${i}`}
+      className="flex min-w-0 shrink-0 items-center border-b border-slate-800/70"
+      style={{ gap: '0.45vw', paddingTop: '0.44vh', paddingBottom: '0.44vh' }}
+    >
+      <span
+        className="shrink-0 text-right font-bold tabular-nums"
+        style={{ width: '1.7em', fontSize: fs(1.5, 0.62, 1.02), color: tom }}
+      >
+        {i + 1}
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        style={{ fontSize: fs(1.55, 0.66, 1.08) }}
+        title={`#${it.id} ${titulo || 'sem descrição'}`}
+      >
+        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+        {titulo ? (
+          <span className="text-slate-200">{titulo}</span>
+        ) : (
+          <span className="italic text-slate-500">sem descrição</span>
+        )}
+      </span>
+      <span
+        className="shrink-0 truncate text-slate-500"
+        style={{ width: '22%', fontSize: fs(1.4, 0.58, 0.98) }}
+        title={it.resp}
+      >
+        {it.resp}
+      </span>
+      <span
+        className="shrink-0 text-right font-semibold tabular-nums"
+        style={{ width: '5.4em', fontSize: fs(1.4, 0.58, 0.98), color: atraso ? VERMELHO : '#64748b' }}
+      >
+        {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
+      </span>
+    </div>
   )
 }
 
@@ -1539,72 +2036,64 @@ function ListaSlide({ dados }: { dados: Agregados }) {
       />
     )
   }
+  const colunas: ColunaLista[] =
+    l.colunas && l.colunas.length
+      ? l.colunas.filter((c) => c.total > 0)
+      : [{ chave: 'todas', rotulo: 'Todas', total: l.total, itens: l.itens }]
+  const tomDe = (chave: string) =>
+    chave === 'atrasados' ? VERMELHO : chave === 'proximos' ? AMBAR : chave === 'sem_prazo' ? '#94a3b8' : VERDE
   return (
     <>
       <Legenda
-        esquerda="Da mais antiga para a mais nova · dias na fila contam da criação"
+        esquerda="Todas as tarefas em aberto · filas por prazo · rolagem automática"
         direita={
           l.restantes > 0
-            ? `${l.itens.length} de ${l.total} · +${l.restantes} na fila`
-            : `${l.total} na fila`
+            ? `${l.itens.length} de ${l.total} · +${l.restantes} não listadas`
+            : `${l.total} em aberto`
         }
       />
-      <div className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.22vh' }}>
-        {l.itens.map((it, i) => {
-          const atraso = it.atraso_dias !== null && it.atraso_dias > 0
-          const fila = it.fila_dias
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
+        {colunas.map((col) => {
+          const tom = tomDe(col.chave)
           return (
-            <div
-              key={it.id}
-              className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden border-b border-slate-800/70"
-              style={{ gap: '0.7vw' }}
+            <section
+              key={col.chave}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-900/60"
+              style={{ borderColor: tom, padding: '0.7vh 0.55vw' }}
             >
-              <span
-                className="shrink-0 text-right font-bold tabular-nums text-slate-600"
-                style={{ width: '1.8em', fontSize: fs(1.6, 0.68, 1.1) }}
+              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.4vw]">
+                <span
+                  className="min-w-0 truncate font-bold uppercase"
+                  style={{ fontSize: fs(1.65, 0.7, 1.15), letterSpacing: '0.04em', color: tom }}
+                  title={col.nota ? `${col.rotulo} — ${col.nota}` : col.rotulo}
+                >
+                  {col.rotulo}
+                </span>
+                <span
+                  className="shrink-0 font-extrabold leading-none tabular-nums"
+                  style={{ fontSize: fs(3.1, 1.1, 2.1), color: tom }}
+                >
+                  {col.total}
+                </span>
+              </div>
+              {/* a rolagem é por coluna: cada fila sobe no seu ritmo, e uma fila
+                  curta não fica parada esperando a longa */}
+              <Rolagem
+                className="mt-[0.35vh] flex-1"
+                versao={col.total + dados.total_recorte}
+                passoPx={undefined}
               >
-                {i + 1}
-              </span>
-              <span
-                className="min-w-0 flex-1 truncate text-slate-200"
-                style={{ fontSize: fs(1.8, 0.76, 1.3) }}
-                title={`#${it.id} ${it.titulo}`}
-              >
-                <span className="font-mono text-slate-500">#{it.id}</span> {it.titulo}
-              </span>
-              <span
-                className="shrink-0 truncate text-slate-400"
-                style={{ width: '18%', fontSize: fs(1.6, 0.68, 1.15) }}
-                title={it.resp}
-              >
-                {it.resp}
-              </span>
-              {/* fila em dias é a escada: o número que só cresce para baixo */}
-              <span
-                className="shrink-0 text-right font-bold tabular-nums"
-                style={{
-                  width: '5.2em',
-                  fontSize: fs(1.8, 0.76, 1.3),
-                  color: (fila ?? 0) > 90 ? VIOLETA : (fila ?? 0) > 30 ? AMBAR : '#94a3b8',
-                }}
-              >
-                {fila === null || fila === undefined ? '—' : `${fila}d`}
-              </span>
-              <span
-                className="shrink-0 text-right font-semibold tabular-nums"
-                style={{
-                  width: '6em',
-                  fontSize: fs(1.55, 0.66, 1.1),
-                  color: atraso ? VERMELHO : '#64748b',
-                }}
-              >
-                {atraso
-                  ? `+${it.atraso_dias}d atraso`
-                  : it.prazo
-                    ? `prazo ${it.prazo}`
-                    : 'sem prazo'}
-              </span>
-            </div>
+                {col.itens.map((it, i) => itemLista(it, i, tom))}
+              </Rolagem>
+              {col.itens.length < col.total ? (
+                <span
+                  className="min-w-0 shrink-0 truncate font-semibold text-slate-400"
+                  style={{ fontSize: fs(1.35, 0.6, 0.95) }}
+                >
+                  +{col.total - col.itens.length} nesta fila
+                </span>
+              ) : null}
+            </section>
           )
         })}
       </div>

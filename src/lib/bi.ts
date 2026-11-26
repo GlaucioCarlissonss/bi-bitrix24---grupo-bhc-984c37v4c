@@ -658,10 +658,18 @@ export function textoDoProgresso(p: Progresso | null): string {
   if (!p) return 'Sem progresso disponível'
   if (p.sem_progresso || !p.tem_progresso) return p.mensagem || 'Sem progresso disponível'
   if (!p.em_andamento) return p.mensagem || 'Carga concluída.'
+  /* Sem `lote` no corpo, o N8N não está mandando progresso por lote: aí a
+     mensagem NÃO pode escrever "Lote 0 de ?" (era o que saía). Diz o único
+     número que existe — tarefas aplicadas — e assume que a carga é de um
+     pacote só. Número certo e incompleto é melhor que número inventado. */
   const partes: string[] = []
-  if (p.lote > 0) partes.push(`Lote ${p.lote} de ${p.total_lotes || '?'}`)
-  if (p.total > 0) partes.push(`${numero(p.enviadas)} de ${numero(p.total)} tarefas`)
-  else if (p.enviadas > 0) partes.push(`${numero(p.enviadas)} tarefas`)
+  if (p.lote > 0) {
+    partes.push(`Lote ${p.lote} de ${p.total_lotes || '?'}`)
+    if (p.total > 0) partes.push(`${numero(p.enviadas)} de ${numero(p.total)} tarefas`)
+  } else if (p.enviadas > 0) {
+    partes.push(`${numero(p.enviadas)} tarefas aplicadas`)
+    partes.push('o workflow envia tudo de uma vez, sem lotes')
+  }
   return partes.length ? partes.join(' — ') : p.mensagem || 'Carga em andamento'
 }
 

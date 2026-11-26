@@ -1021,24 +1021,54 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
        não 'T'); e SQL cru dá panic do Go. O cálculo mora na rota
        /backend/v1/bhc-serie-refresh, que grava na coleção — aqui só se LÊ. */
     function serieDaColecao(gid) {
+      var out = []
+      var regs = []
+      /* LEITURA DEFENSIVA (26/11/2026): a versão anterior usava getNumber()
+         nos dois campos de média. Se esse método não existir neste runtime, o
+         throw caía no catch e a função devolvia [] SEM deixar rastro — o card
+         ficava vazio e o log não dizia por quê. Agora cada campo é lido pelo
+         método que existe, e uma falha de campo não derruba a linha inteira. */
       try {
-        var regs = $app.findRecordsByFilter('bhc_serie_semana', 'grupo = ' + gid, 'chave', 30, 0)
-        var out = []
-        for (var i = 0; i < regs.length; i++) {
-          out.push({
-            semana: regs[i].getString('semana'),
-            criadas: regs[i].getInt('criadas'),
-            fechadas: regs[i].getInt('fechadas'),
-            media_criadas: regs[i].getNumber('media_criadas'),
-            media_fechadas: regs[i].getNumber('media_fechadas'),
-            total_projeto: regs[i].getInt('total_projeto'),
-          })
-        }
+        regs = $app.findRecordsByFilter('bhc_serie_semana', 'grupo = ' + gid, 'chave', 40, 0)
+      } catch (errBusca) {
+        $app
+          .logger()
+          .error('bhc tv: busca serie falhou', 'gid', String(gid), 'erro', String(errBusca))
         return out
-      } catch (errSC) {
-        $app.logger().warn('bhc tv: serie da colecao falhou', 'erro', String(errSC))
-        return []
       }
+      for (var i = 0; i < regs.length; i++) {
+        var r = regs[i]
+        var linha = {
+          semana: '',
+          criadas: 0,
+          fechadas: 0,
+          media_criadas: 0,
+          media_fechadas: 0,
+          total_projeto: 0,
+        }
+        try {
+          linha.semana = String(r.getString('semana') || '')
+        } catch (e1) {}
+        try {
+          linha.criadas = r.getInt('criadas')
+        } catch (e2) {}
+        try {
+          linha.fechadas = r.getInt('fechadas')
+        } catch (e3) {}
+        try {
+          var mc = r.getFloat ? r.getFloat('media_criadas') : r.get('media_criadas')
+          linha.media_criadas = mc === null || mc === undefined ? 0 : mc
+        } catch (e4) {}
+        try {
+          var mf = r.getFloat ? r.getFloat('media_fechadas') : r.get('media_fechadas')
+          linha.media_fechadas = mf === null || mf === undefined ? 0 : mf
+        } catch (e5) {}
+        try {
+          linha.total_projeto = r.getInt('total_projeto')
+        } catch (e6) {}
+        out.push(linha)
+      }
+      return out
     }
 
     function serieSemanalDe(tarefas, gid) {

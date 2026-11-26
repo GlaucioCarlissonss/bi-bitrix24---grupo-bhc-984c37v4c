@@ -107,27 +107,39 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     }
 
     // abertas por grupo, numa passada; 0 = "Sem projeto"
+    // Contagem por grupo em JS, paginando por findRecordsByFilter.
+    // LEITURA POR SQL CRU NÃO FUNCIONA NESTA APP: $app.db().newQuery(...).all()
+    // e .one() provocam panic do Go, que o try/catch do JS não pega (medido em
+    // 25/11: a rota devolvia lista com tudo zerado, sem erro visível). Escrita
+    // por SQL cru funciona; leitura agregada é sempre por records.
     var porGrupo = {}
     try {
-      var linhas = $app
-        .db()
-        .newQuery(
-          "SELECT projeto_group_id AS gid, COALESCE(MAX(projeto_nome), '') AS nome, " +
-            'COUNT(*) AS total, SUM(CASE WHEN aberta = 1 THEN 1 ELSE 0 END) AS abertas ' +
-            'FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0) GROUP BY projeto_group_id',
+      var pag = 0
+      for (;;) {
+        var lote = $app.findRecordsByFilter(
+          'bhc_tarefas',
+          'removida != true',
+          'id',
+          500,
+          pag * 500,
+          {},
         )
-        .all()
-      for (var il = 0; il < linhas.length; il++) {
-        porGrupo[String(n(linhas[il].gid))] = {
-          nome: String(linhas[il].nome || ''),
-          total: n(linhas[il].total),
-          abertas: n(linhas[il].abertas),
+        for (var il = 0; il < lote.length; il++) {
+          var g = lote[il].getInt('projeto_group_id')
+          var k = String(g)
+          if (!porGrupo[k]) porGrupo[k] = { nome: '', total: 0, abertas: 0 }
+          porGrupo[k].total++
+          if (lote[il].getBool('aberta')) porGrupo[k].abertas++
+          var nmP = lote[il].getString('projeto_nome')
+          if (nmP && !porGrupo[k].nome) porGrupo[k].nome = nmP
         }
+        if (lote.length < 500) break
+        pag++
+        if (pag > 60) break
       }
     } catch (errG) {
       $app.logger().warn('bhc paineis: contagem por grupo falhou', 'erro', String(errG))
     }
-
     var nomesCad = {}
     try {
       var pj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0, {})

@@ -127,6 +127,7 @@ type Grafico = {
   status: { rotulo: string; total: number }[]
   responsaveis: { nome: string; total: number; vencidas: number; pct?: number | null }[]
   responsaveis_restantes: number
+  responsaveis_restantes_tarefas?: number
   total: number
   barras?: Barras
 }
@@ -185,6 +186,7 @@ type Agregados = {
   aging_sem_idade?: number
   carga: { nome: string; abertas: number; vencidas: number; pct?: number | null }[]
   carga_restante: number
+  carga_restante_tarefas?: number
   concentracao_pct: number | null
   serie: { data: string; abertas: number }[]
   serie_dias?: number
@@ -1036,11 +1038,16 @@ function Resumo({
                   </li>
                 ))}
                 {dados.carga_restante > 0 ? (
+                  // A CONTA TEM DE FECHAR NA PAREDE (26/11/2026): o teto é 7
+                  // linhas, então o resto precisa aparecer com quantas tarefas
+                  // ele carrega — senão a soma das linhas não dá o total do
+                  // card e o número grande fica sem explicação.
                   <li
                     className="min-h-0 shrink-0 truncate text-slate-500"
                     style={{ fontSize: fs(1.4, 0.62, 1) }}
                   >
-                    + {dados.carga_restante} pessoa(s) com menos tarefas
+                    + {dados.carga_restante} pessoa(s) com {dados.carga_restante_tarefas || 0}{' '}
+                    tarefa(s)
                   </li>
                 ) : null}
               </ul>
@@ -1903,7 +1910,9 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
                   className="min-h-0 shrink-0 truncate text-slate-500"
                   style={{ fontSize: fs(1.4, 0.6, 1) }}
                 >
-                  +{g.responsaveis_restantes} pessoa(s) com menos tarefas
+                  {/* soma das barras + este resto = total de abertas do card */}+
+                  {g.responsaveis_restantes} pessoa(s) com {g.responsaveis_restantes_tarefas || 0}{' '}
+                  tarefa(s)
                 </li>
               ) : null}
             </ul>

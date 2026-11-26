@@ -1355,6 +1355,13 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         carga[ipc].pct = A.abertas > 0 ? pc(carga[ipc].abertas, A.abertas) : null
       }
       var topo = carga.slice(0, TETO_CARGA_RESUMO)
+      // A CONTA TEM QUE FECHAR (26/11/2026): com teto de 7 linhas, "a soma das
+      // linhas = total" só vale se o resto aparecer em algum lugar. O "+N
+      // pessoa(s)" leva junto quantas tarefas elas carregam, senão o número
+      // grande do slide não bate com a soma do que está escrito nele.
+      var restantePessoas = Math.max(0, carga.length - topo.length)
+      var restanteTarefas = 0
+      for (var irc = topo.length; irc < carga.length; irc++) restanteTarefas += carga[irc].abertas
       var concentracao = A.abertas > 0 && carga.length ? pc(carga[0].abertas, A.abertas) : null
       var ad = aderenciaDe(gid)
       var serie = []
@@ -1422,7 +1429,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         ],
         aging_sem_idade: A.sem_idade,
         carga: topo,
-        carga_restante: Math.max(0, carga.length - topo.length),
+        carga_restante: restantePessoas,
+        carga_restante_tarefas: restanteTarefas,
         concentracao_pct: concentracao,
         serie: serie,
         serie_dias: serie.length,
@@ -1832,10 +1840,15 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       })
       for (var r4 = 0; r4 < resp.length; r4++)
         resp[r4].pct = tarefas.length > 0 ? pc(resp[r4].total, tarefas.length) : null
+      // A CONTA FECHA: com teto de 7 barras, o resto vai no rodapé COM o número
+      // de tarefas, senão a soma das barras não dá o total do card.
+      var restantesT = 0
+      for (var rr = TETO_CARGA_GRAFICO; rr < resp.length; rr++) restantesT += resp[rr].total
       return {
         status: status,
         responsaveis: resp.slice(0, TETO_CARGA_GRAFICO),
         responsaveis_restantes: Math.max(0, resp.length - TETO_CARGA_GRAFICO),
+        responsaveis_restantes_tarefas: restantesT,
         total: tarefas.length,
         barras: montarBarras(gid),
       }
@@ -2060,6 +2073,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   meta.aging_sem_idade = recorte.aging_sem_idade
   meta.carga = recorte.carga
   meta.carga_restante = recorte.carga_restante
+  meta.carga_restante_tarefas = recorte.carga_restante_tarefas || 0
   meta.concentracao_pct = recorte.concentracao_pct
   meta.serie = recorte.serie
   meta.risco = recorte.risco

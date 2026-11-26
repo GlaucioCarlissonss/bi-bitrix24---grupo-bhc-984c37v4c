@@ -1019,16 +1019,43 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var ini = new Date(d.getFullYear(), d.getMonth(), d.getDate() - d.getDay())
         return ('0' + ini.getDate()).slice(-2) + '/' + ('0' + (ini.getMonth() + 1)).slice(-2)
       }
+      /* DEFEITO CORRIGIDO (26/11/2026, 3ª tentativa — agora pelo caminho certo):
+         a versão anterior contava só as ABERTAS (81 criadas) e a leitura de
+         fechadas devolvia 0. O histórico do card é sobre TODAS as tarefas do
+         projeto: quem nasceu há 40 dias e já foi resolvida conta como criada
+         naquela semana E como resolvida na semana em que fechou. Leitura única
+         pelo helper `ler` (pagina sozinho) e recorte por projeto em JS — filtro
+         de texto com duas condições voltava vazio neste runtime. */
       var criadas = {}
-      for (var i = 0; i < tarefas.length; i++) {
-        if (tarefas[i].cr !== null) {
-          var kc = semana(tarefas[i].cr)
-          criadas[kc] = (criadas[kc] || 0) + 1
-        }
-      }
       var fechadas = {}
       try {
-        var feRs = $app.findRecordsByFilter(
+        var todasProj = ler('bhc_tarefas', 'removida != true', [
+          'projeto_group_id',
+          'criada_em',
+          'fechada_em',
+        ])
+        for (var it3 = 0; it3 < todasProj.length; it3++) {
+          var rT = todasProj[it3]
+          if (gid !== null && gid !== undefined && n(rT.projeto_group_id) !== gid) continue
+          var msC3 = msDe(rT.criada_em)
+          if (msC3 !== null) {
+            var kC3 = chaveSemana(msC3)
+            rotulos[kC3] = rotuloSemana(msC3)
+            criadas[kC3] = (criadas[kC3] || 0) + 1
+          }
+          var msF3 = msDe(rT.fechada_em)
+          if (msF3 !== null) {
+            var kF3 = chaveSemana(msF3)
+            rotulos[kF3] = rotuloSemana(msF3)
+            fechadas[kF3] = (fechadas[kF3] || 0) + 1
+          }
+        }
+      } catch (errTodas) {
+        $app.logger().warn('bhc tv: serie semanal nao leu', 'erro', String(errTodas))
+      }
+      var feRs = []
+      try {
+        feRs = $app.findRecordsByFilter(
           'bhc_tarefas',
           'aberta = false && fechada_em != ""',
           'id',
@@ -1040,7 +1067,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           if (msF === null) continue
           var kf = chaveSemana(msF)
           rotulos[kf] = rotuloSemana(msF)
-          fechadas[kf] = (fechadas[kf] || 0) + 1
+          /* NÃO soma aqui: `fechadas` já foi montado acima a partir de TODAS
+             as tarefas do projeto. Somar neste laço contava cada fechada duas
+             vezes (o card chegou a mostrar 270 onde o real é 78). */
         }
       } catch (errSF) {}
       var unicas = {}

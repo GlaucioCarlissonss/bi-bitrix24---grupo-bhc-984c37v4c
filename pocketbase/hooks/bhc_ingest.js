@@ -122,6 +122,16 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     var temTarefas = corpo.tarefas || corpo.tasks || corpo.items
     modo = temTarefas && temTarefas.length > 200 ? 'lote' : 'fechar'
   }
+  /* MODO INVENTADO x MODO DECLARADO — a diferença decide se a carga fecha.
+     O N8N atual (workflow wBvqWUknhmflfRY6) manda tudo num POST só, SEM campo
+     modo. Nesse caso o pacote é a carga inteira: ela começa e termina na mesma
+     chamada. Sem esta distinção, a linha de progresso ficava "em andamento"
+     para sempre e a barra do botão virava erro falso 3 minutos depois — o dado
+     tinha entrado, e a tela diria que não.
+     Já o N8N em lotes declara modo:"lote" e fecha com modo:"fechar": aí a carga
+     continua aberta até o fechamento chegar. */
+  var modoDeclarado = corpo.modo !== undefined && String(corpo.modo || '') !== ''
+  var cargaUnica = !modoDeclarado && modo === 'lote'
 
   var out = {
     ok: false,
@@ -360,8 +370,11 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
     try {
       var logLote = new Record($app.findCollectionByNameOrId('bhc_sync_log'))
       logLote.set('iniciado_em', sqlDat(agora))
-      logLote.set('status', 'em_andamento')
-      logLote.set('gatilho', 'lote')
+      // pacote único (N8N antigo, sem modo): a carga começa e fecha aqui mesmo.
+      // Declarado como lote: fica aberta até o modo:"fechar" chegar.
+      logLote.set('status', cargaUnica ? 'ok' : 'em_andamento')
+      if (cargaUnica) logLote.set('terminado_em', sqlDat(agora))
+      logLote.set('gatilho', cargaUnica ? 'carga-unica' : 'lote')
       logLote.set('lote', loteN === null ? 0 : loteN)
       logLote.set('total_lotes', totalLotesN === null ? 0 : totalLotesN)
       logLote.set('enviadas', enviadasN === null ? out.tarefas : enviadasN)

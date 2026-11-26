@@ -91,6 +91,37 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       .replace(/\s+/g, ' ')
       .trim()
   }
+  // ---------- NOME DO RESPONSÁVEL (corrigido 26/11/2026, tarefa da DONA) ----------
+  // FATO MEDIDO: no 331, 86 das 151 abertas tinham responsavel_id válido e
+  // responsavel_nome vazio — e o nome EXISTIA em bhc_responsaveis. Era falha de
+  // junção na ingestão, não dado ausente. Três defeitos somados:
+  //   1) o dicionário de nomes só vinha de corpo.usuarios (o N8N não manda);
+  //   2) nome gravado no fechar é "Usuário <id>" quando a pessoa não tem nome —
+  //      e esse nome genérico ENTRAVA na tabela como se fosse nome;
+  //   3) sem nome nenhum, gravava '' — e a tela mostrando "" virou "Sem
+  //      responsável" DUAS vezes (ids diferentes), parecendo duas pessoas.
+  // REGRA: no Bitrix o responsável é obrigatório. Nome sempre existe: ou o real
+  // (de bhc_responsaveis), ou "Responsável #<id>". NUNCA vazio, e nunca "Sem
+  // responsável" — essa frase não é dado, é a tela desistindo.
+  function generico(n) {
+    var s = String(n || '').trim()
+    if (!s) return true
+    if (s === 'Sem responsável' || s === 'Sem responsavel') return true
+    if (/^Usuário\s+\d+$/.test(s)) return true
+    if (/^Usuario\s+\d+$/.test(s)) return true
+    if (/^Responsável\s+#\d+$/.test(s)) return true
+    return false
+  }
+  // sem rest params: o runtime dos hooks não é Node e argumento variádico já
+  // derrubou build aqui. Três fontes, na ordem de confiança.
+  function nomeResponsavel(rid, a, b, c) {
+    var fontes = [a, b, c]
+    for (var nf = 0; nf < fontes.length; nf++) {
+      var cand = limpar(fontes[nf])
+      if (cand && !generico(cand)) return cand
+    }
+    return rid ? 'Responsável #' + rid : ''
+  }
   function campo(o, nomes) {
     for (var i = 0; i < nomes.length; i++) {
       var v = o[nomes[i]]
@@ -115,6 +146,9 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
 
   var agora = epoch(corpo.coletado_em) || Date.now()
   var hojeDia = diaLocal(agora)
+  // declarado aqui (fora do modo lote) porque o modo fechar também usa: var
+  // dentro do if não existe no outro caminho, e o nome cairia para vazio
+  var nomesBase = {}
   var modo = String(corpo.modo || '').toLowerCase()
   if (modo !== 'lote' && modo !== 'fechar') {
     // sem modo explícito: lote grande é lote, pequeno fecha sozinho
@@ -202,6 +236,19 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       var gidP = inteiro(projetosP[ipj].group_id || projetosP[ipj].GROUP_ID)
       var nomeP = limpar(projetosP[ipj].nome || projetosP[ipj].NAME)
       if (gidP !== null && nomeP) nomesProjeto[String(gidP)] = nomeP
+    }
+    // nomes reais que já estão no banco: é a ÚNICA fonte que o N8N não manda.
+    // 222 linhas = uma página de 500; leitura, não escrita, por
+    // findRecordsByFilter (SQL cru de leitura estoura o runtime).
+    try {
+      var rsBase = $app.findRecordsByFilter('bhc_responsaveis', 'bitrix_id > 0', '', 500, 0)
+      for (var irb = 0; irb < rsBase.length; irb++) {
+        var bidB = rsBase[irb].getInt('bitrix_id')
+        var nomeB = rsBase[irb].getString('nome')
+        if (bidB && !generico(nomeB)) nomesBase[String(bidB)] = nomeB
+      }
+    } catch (errNB) {
+      $app.logger().warn('bhc ingest: nomes da base', 'erro', String(errNB))
     }
 
     var campos = [
@@ -303,7 +350,12 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           fechada_em: sqlDat(fe),
           atividade_em: sqlDat(at),
           responsavel_id: rid === null ? 0 : rid,
-          responsavel_nome: nomes[String(rid)] || nomeResp || '',
+          responsavel_nome: nomeResponsavel(
+            rid,
+            nomes[String(rid)],
+            nomeResp,
+            nomesBase[String(rid)],
+          ),
           tem_descricao: descr.length > 0 ? 1 : 0,
           comentarios_total: ct === null ? 0 : ct,
           ultimo_comentario_em: sqlDat(uc),
@@ -502,7 +554,8 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           if (!A.pessoas[rid]) A.pessoas[rid] = { nome: t.rnome || '', abertas: 0, vencidas: 0 }
           A.pessoas[rid].abertas++
           if (t.prazo !== null && t.prazo < agora) A.pessoas[rid].vencidas++
-          if (t.rnome && !A.pessoas[rid].nome) A.pessoas[rid].nome = t.rnome
+          if (t.rnome && (!A.pessoas[rid].nome || generico(A.pessoas[rid].nome)))
+            A.pessoas[rid].nome = nomeResponsavel(t.rid, t.rnome, nomesBase[String(t.rid)])
         } else if (t.fechada !== null) {
           if (t.prazo !== null) {
             A.comPrazo++
@@ -557,38 +610,58 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       }
     }
 
-    // ---------- 4) carga por responsável (apaga e refaz) ----------
-    // Recalcular em cima do que existe deixaria fantasma de quem saiu da fila.
+    // ---------- 4) carga por pessoa (apaga e refaz) ----------
+    // DUPLICATAS (corrigido 26/11/2026, tarefa da DONA): antes esta carga era
+    // gravada por (pessoa × projeto) — 1817 aparecia 9 vezes, 1 aparecia 15. A
+    // coleção é "quem está com a fila", não "quem está com a fila em cada
+    // projeto": o mesmo Dayvson em duas linhas na tela é leitura errada. Agora
+    // é UMA linha por pessoa, somando todos os projetos, em -1 (consolidado).
+    // -1 e não 0 porque 0 já significa "Sem projeto" nesta base.
+    //
+    // NOME REAL: nomesBase é lido nesta rota também — no modo fechar o
+    // dicionário de usuarios não veio no corpo, e sem ele o nome virava
+    // "Usuário <id>" (o genérico que a TV depois mostrava como se fosse gente).
     try {
+      var nomesBaseF = {}
+      try {
+        var rsF = $app.findRecordsByFilter('bhc_responsaveis', 'bitrix_id > 0', '', 500, 0)
+        for (var irf = 0; irf < rsF.length; irf++) {
+          var bidF = rsF[irf].getInt('bitrix_id')
+          var nomeF = rsF[irf].getString('nome')
+          if (bidF && !generico(nomeF)) nomesBaseF[String(bidF)] = nomeF
+        }
+      } catch (errNF) {
+        $app.logger().warn('bhc fechar: nomes da base', 'erro', String(errNF))
+      }
       var antigos = $app.findRecordsByFilter('bhc_responsaveis', '', 'id', 500, 0, {})
       for (var iar = 0; iar < antigos.length; iar++) $app.delete(antigos[iar])
       var sqlResp =
         'INSERT INTO bhc_responsaveis (id, bitrix_id, nome, projeto_group_id, abertas, vencidas, fechadas_30d, total, idade_mediana_abertas, created, updated) ' +
         'VALUES ({:id}, {:bid}, {:nome}, {:gid}, {:ab}, {:ve}, {:f30}, {:tt}, {:im}, {:ag}, {:ag})'
-      var alvosResp = chavesG.slice(0)
-      for (var irg = 0; irg < alvosResp.length; irg++) {
-        var Ar = porGrupo[alvosResp[irg]]
-        var chavesR = Object.keys(Ar.pessoas)
-        for (var irp = 0; irp < chavesR.length; irp++) {
-          var P = Ar.pessoas[chavesR[irp]]
-          $app
-            .db()
-            .newQuery(sqlResp)
-            .bind({
-              id: $security.randomString(15),
-              bid: parseInt(chavesR[irp], 10) || 0,
-              nome: P.nome || 'Usuário ' + chavesR[irp],
-              gid: parseInt(alvosResp[irg], 10) || 0,
-              ab: P.abertas,
-              ve: P.vencidas,
-              f30: 0,
-              tt: P.abertas + P.vencidas,
-              im: 0,
-              ag: sqlDat(agora),
-            })
-            .execute()
-          out.responsaveis++
-        }
+      var chavesGP = Object.keys(geral.pessoas)
+      for (var irp = 0; irp < chavesGP.length; irp++) {
+        var P = geral.pessoas[chavesGP[irp]]
+        var bidR = parseInt(chavesGP[irp], 10) || 0
+        // id 0 = tarefa sem responsável no Bitrix: não é pessoa, e gravar uma
+        // linha sem nome recria o defeito que esta correção remove
+        if (!bidR) continue
+        $app
+          .db()
+          .newQuery(sqlResp)
+          .bind({
+            id: $security.randomString(15),
+            bid: bidR,
+            nome: nomeResponsavel(bidR, P.nome, nomesBaseF[String(bidR)]),
+            gid: -1,
+            ab: P.abertas,
+            ve: P.vencidas,
+            f30: 0,
+            tt: P.abertas + P.vencidas,
+            im: 0,
+            ag: sqlDat(agora),
+          })
+          .execute()
+        out.responsaveis++
       }
     } catch (errResp) {
       $app.logger().warn('bhc fechar: responsaveis', 'erro', String(errResp))

@@ -63,9 +63,54 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var TETO_GANTT_SEM_PRAZO = 4 // linhas de 'sem prazo' (cinza tracejada)
   var TETO_COLUNA = 8 // itens por coluna de kanban
   var TETO_LISTA = 400 // lista mostra TODAS as abertas; teto e guarda de payload
-  var TETO_CARGA_GRAFICO = 8 // barras por responsável
+  var TETO_CARGA_GRAFICO = 7 // barras por pessoa (tarefa da DONA: máx 7)
+  var TETO_CARGA_RESUMO = 7 // linhas de "carga por pessoa" no resumo
   var CACHE_MS = 30000
   var MASCARA_MAX = 28
+
+  // ================== NOME DE PESSOA (26/11/2026, tarefa da DONA) ==================
+  // O responsável é obrigatório no Bitrix, mas o NOME chegava vazio em 86 das
+  // 151 abertas do 331 — falha de junção na ingestão, já corrigida no
+  // bhc_ingest.js. A TV não pode esperar a próxima carga para dizer a verdade,
+  // então resolve o nome aqui por bhc_responsaveis.bitrix_id e, se não achar,
+  // escreve "Responsável #<id>". Duas coisas que esta função NUNCA devolve:
+  //   - vazio: linha sem nome na parede não se lê;
+  //   - "Sem responsável": a frase some com a pessoa E juntava duas pessoas
+  //     diferentes na mesma linha da tela.
+  // "Usuário <id>" também é recusado: é o genérico que a ingestão antiga
+  // gravava e que não é nome de ninguém.
+  var _nomesPessoa = null
+  function ehGenerico(v) {
+    var s = String(v || '').trim()
+    if (!s) return true
+    if (s === 'Sem responsável' || s === 'Sem responsavel') return true
+    if (/^Usuário\s+\d+$/.test(s)) return true
+    if (/^Usuario\s+\d+$/.test(s)) return true
+    if (/^Responsável\s+#\d+$/.test(s)) return true
+    return false
+  }
+  function nomesDePessoa() {
+    if (_nomesPessoa) return _nomesPessoa
+    var mapa = {}
+    try {
+      var rs = $app.findRecordsByFilter('bhc_responsaveis', 'bitrix_id > 0', '', 500, 0)
+      for (var i = 0; i < rs.length; i++) {
+        var bid = rs[i].getInt('bitrix_id')
+        var nm = String(rs[i].getString('nome') || '').trim()
+        if (bid && !ehGenerico(nm)) mapa[String(bid)] = nm
+      }
+    } catch (errN) {
+      $app.logger().warn('bhc tv: nomes de pessoa', 'erro', String(errN))
+    }
+    _nomesPessoa = mapa
+    return mapa
+  }
+  function nomePessoa(rid, rnome) {
+    if (!ehGenerico(rnome)) return String(rnome).trim()
+    var m = nomesDePessoa()[String(rid)]
+    if (m) return m
+    return rid ? 'Responsável #' + rid : ''
+  }
 
   // ordem canônica dos templates (é a ordem oferecida na tela)
   var TEMPLATES = {
@@ -1287,11 +1332,15 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
 
     // ---- resumo de um acumulador (o slide que já existia) ----
     function recorteDe(A, gid) {
+      // UMA LINHA POR PESSOA. A chave do acumulador é o responsavel_id, não o
+      // registro: duas linhas do mesmo id são a mesma pessoa e somam. Antes,
+      // nome vazio virava "Sem responsável" duas vezes e a parede mostrava
+      // duas pessoas diferentes com o mesmo rótulo (medido: 4 e 2 no 331).
       var carga = []
       var chaves = Object.keys(A.pessoas)
       for (var ic = 0; ic < chaves.length; ic++) {
         carga.push({
-          nome: A.pessoas[chaves[ic]].nome || 'Sem responsável',
+          nome: nomePessoa(chaves[ic], A.pessoas[chaves[ic]].nome),
           abertas: A.pessoas[chaves[ic]].abertas,
           vencidas: A.pessoas[chaves[ic]].vencidas,
         })
@@ -1305,7 +1354,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       for (var ipc = 0; ipc < carga.length; ipc++) {
         carga[ipc].pct = A.abertas > 0 ? pc(carga[ipc].abertas, A.abertas) : null
       }
-      var topo = carga.slice(0, 6)
+      var topo = carga.slice(0, TETO_CARGA_RESUMO)
       var concentracao = A.abertas > 0 && carga.length ? pc(carga[0].abertas, A.abertas) : null
       var ad = aderenciaDe(gid)
       var serie = []
@@ -1771,7 +1820,13 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       })
       var resp = []
       var chavesR = Object.keys(porResp)
-      for (var r = 0; r < chavesR.length; r++) resp.push(porResp[chavesR[r]])
+      for (var r = 0; r < chavesR.length; r++) {
+        resp.push({
+          nome: nomePessoa(chavesR[r], porResp[chavesR[r]].nome),
+          total: porResp[chavesR[r]].total,
+          vencidas: porResp[chavesR[r]].vencidas,
+        })
+      }
       resp.sort(function (a, b) {
         return b.total - a.total
       })

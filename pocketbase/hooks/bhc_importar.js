@@ -66,6 +66,28 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       .replace(/\s+/g, ' ')
       .trim()
   }
+  // ---------- NOME DO RESPONSÁVEL (26/11/2026, tarefa da DONA) ----------
+  // Mesmo defeito do bhc_ingest.js: nome vazio virava "Sem responsável" na
+  // tela, e "Usuário <id>" era gravado como se fosse nome. Regra: nome real de
+  // bhc_responsaveis, senão "Responsável #<id>" — nunca vazio.
+  function generico(v) {
+    var s = String(v || '').trim()
+    if (!s) return true
+    if (s === 'Sem responsável' || s === 'Sem responsavel') return true
+    if (/^Usuário\s+\d+$/.test(s)) return true
+    if (/^Usuario\s+\d+$/.test(s)) return true
+    if (/^Responsável\s+#\d+$/.test(s)) return true
+    return false
+  }
+  // sem rest params: o runtime dos hooks não é Node
+  function nomeResponsavel(rid, a, b, c) {
+    var fontes = [a, b, c]
+    for (var nf = 0; nf < fontes.length; nf++) {
+      var cand = limpar(fontes[nf])
+      if (cand && !generico(cand)) return cand
+    }
+    return rid ? 'Responsável #' + rid : ''
+  }
   function campo(o, nomes) {
     for (var i = 0; i < nomes.length; i++) {
       var v = o[nomes[i]]
@@ -197,7 +219,12 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       var rid = inteiro(campo(b, ['responsavel_id', 'RESPONSIBLE_ID', 'responsibleId']))
       if (rid === null) rid = 0
       var rn = limpar(campo(b, ['responsavel_nome', 'responsibleName', 'responsavel']))
-      if (rid && rn && !nomes[String(rid)]) nomes[String(rid)] = rn
+      if (rid && rn && !generico(rn) && !nomes[String(rid)]) nomes[String(rid)] = rn
+      // NOME DO RESPONSÁVEL (26/11/2026, tarefa da DONA): o mesmo defeito do
+      // bhc_ingest.js — nome vazio quando o corpo não trouxe o dicionário de
+      // usuários. Resolve por bhc_responsaveis.bitrix_id e, sem isso, escreve
+      // "Responsável #<id>". Nunca vazio, nunca "Sem responsável".
+      var rnFinal = nomeResponsavel(rid, nomes[String(rid)], rn, nomesBase[String(rid)])
       var ds = limpar(campo(b, ['descricao', 'DESCRIPTION', 'description']))
       var tdr = campo(b, ['tem_descricao'])
       var td = tdr !== null ? !!tdr : ds.length > 0
@@ -231,7 +258,7 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
         sqlDat(fe),
         sqlDat(at),
         rid,
-        nomes[String(rid)] || rn || '',
+        rnFinal,
         td ? 1 : 0,
         ct,
         sqlDat(uc),
@@ -319,16 +346,21 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
 
     // ---------- 4) carga por responsável ----------
     try {
+      // UMA LINHA POR PESSOA, não por pessoa × projeto (26/11/2026): o mesmo
+      // responsável em duas linhas na parede é leitura errada — 1817 aparecia
+      // 9 vezes na base. O nome real já foi gravado nas tarefas acima, então
+      // MAX(responsavel_nome) traz o nome certo; o genérico é descartado no
+      // bind abaixo. -1 = consolidado (0 já é "Sem projeto" nesta base).
       $app.db().newQuery('DELETE FROM bhc_responsaveis').execute()
       var cargas = $app
         .db()
         .newQuery(
           "SELECT responsavel_id AS rid, COALESCE(MAX(responsavel_nome), '') AS nome, " +
-            'projeto_group_id AS gid, SUM(CASE WHEN aberta = 1 THEN 1 ELSE 0 END) AS abertas, ' +
+            'SUM(CASE WHEN aberta = 1 THEN 1 ELSE 0 END) AS abertas, ' +
             "SUM(CASE WHEN aberta = 1 AND prazo IS NOT NULL AND prazo <> '' AND prazo < {:agora} THEN 1 ELSE 0 END) AS vencidas, " +
             "SUM(CASE WHEN aberta = 0 AND fechada_em IS NOT NULL AND fechada_em <> '' AND fechada_em >= {:corte} THEN 1 ELSE 0 END) AS f30, " +
             'COUNT(*) AS total, AVG(CASE WHEN aberta = 1 THEN aging_dias ELSE NULL END) AS idade_med ' +
-            'FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0) GROUP BY responsavel_id, projeto_group_id',
+            'FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0) GROUP BY responsavel_id',
         )
         .bind({ agora: sqlDat(agora), corte: sqlDat(agora - 30 * 86400000) })
         .all()
@@ -342,8 +374,8 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
           .bind({
             id: $security.randomString(15),
             bid: n0(cargas[icr].rid),
-            nome: String(cargas[icr].nome || '') || 'Usuário ' + n0(cargas[icr].rid),
-            gid: n0(cargas[icr].gid),
+            nome: nomeResponsavel(n0(cargas[icr].rid), String(cargas[icr].nome || '')),
+            gid: -1,
             ab: n0(cargas[icr].abertas),
             ve: n0(cargas[icr].vencidas),
             f30: n0(cargas[icr].f30),

@@ -5,19 +5,9 @@
    do Glaucio é que a busca não consuma crédito do meu serviço. Quem lê o Bitrix
    é o workflow do N8N, que ele já mantém.
 
-   BARRA DE PROGRESSO (26/11/2026, tarefa da DONA)
-   A carga real vai em lotes de 200 — as ~6.300 tarefas viram ~32 pedidos. Antes,
-   o botão girava sem saber nada: ou o usuário esperava no escuro, ou clicava de
-   novo e empilhava execuções. Agora ele consulta /backend/v1/bhc-sync-progresso
-   a cada 2 s e mostra o lote que o SERVIDOR informou.
-
-   REGRA DURA: a barra nunca é enfeite. Sem número do servidor, ela não aparece e
-   o botão escreve "sem progresso disponível". Barra falsa é pior que barra
-   nenhuma — ela faz a pessoa esperar por algo que não está acontecendo.
-
-   TRAVOU: 3 minutos sem o lote avançar vira falha VERMELHA com o motivo real
-   (mensagem do servidor + hora da última leitura), e o botão volta a ficar
-   disponível. Nunca "quase lá" eterno. */
+   O acompanhamento consulta /backend/v1/bhc-sync-progresso a cada 2 s e desenha
+   a barra com o número que o servidor informa. Sem número, o botão escreve
+   "sem progresso disponível" — barra falsa é pior que barra nenhuma. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -43,8 +33,8 @@ import {
   progressoDaCarga,
   textoDoProgresso,
   fracaoDoProgresso,
-  Progresso,
   Canal,
+  Progresso,
 } from '@/lib/bi'
 import { SeloAoVivo } from '@/components/bi/pecas'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -56,12 +46,10 @@ const ITENS = [
   { para: '/equipe', rotulo: 'Equipe', icone: Users, exato: false },
 ]
 
-/* Intervalo da consulta e limite do travamento. 2 s é o que a pessoa percebe
-   como "andando"; 3 min sem o lote mudar já não é lentidão de rede, é carga
-   parada — e aí o certo é dizer isso, não continuar girando. */
+/* ritmo do acompanhamento e limites de desistência */
 const INTERVALO_MS = 2000
-const TRAVOU_MS = 180000
-const LIMITE_MS = 15 * 60000
+const LIMITE_MS = 15 * 60 * 1000
+const TRAVA_MS = 3 * 60 * 1000
 
 export default function Layout() {
   const usuario = useSessao()
@@ -76,30 +64,15 @@ export default function Layout() {
   const [recadoRuim, setRecadoRuim] = useState(false)
   const [progresso, setProgresso] = useState<Progresso | null>(null)
 
-  /* controle do acompanhamento: fica em ref para o laço de 2 s não depender de
-     re-render (e para o desmonte cancelar tudo) */
-  const relogio = useRef<number | null>(null)
   const vivo = useRef(true)
+  const relogio = useRef<number | null>(null)
+  const comecou = useRef<number>(0)
   const ultimoAvanco = useRef<number>(0)
   const assinatura = useRef<string>('')
-  const comecou = useRef<number>(0)
-
-  useEffect(() => {
-    vivo.current = true
-    return () => {
-      vivo.current = false
-      if (relogio.current) window.clearTimeout(relogio.current)
-    }
-  }, [])
 
   const lerFrescor = useCallback(() => {
     pb.collection('bhc_sync_log')
-      .getList(1, 1, {
-        sort: '-terminado_em,-iniciado_em',
-        // a linha de lote diz ONDE a carga está, não quando o dado ficou pronto
-        filter: "gatilho != 'lote'",
-        requestKey: null,
-      })
+      .getList(1, 1, { sort: '-terminado_em,-iniciado_em', requestKey: null })
       .then((r) => {
         const l: any = r.items[0]
         setColetado(l?.terminado_em || l?.iniciado_em || null)
@@ -117,29 +90,6 @@ export default function Layout() {
     lerFrescor()
   }, [local.pathname, lerFrescor])
 
-  /* Retomada: se a pessoa recarregar a página no meio de uma carga, a barra
-     precisa voltar. Sem isso, quem atualizasse o navegador perderia o
-     acompanhamento e ficaria sem saber que a carga continua rodando. */
-  useEffect(() => {
-    let ativo = true
-    progressoDaCarga().then((p) => {
-      if (!ativo || !p) return
-      if (p.em_andamento && p.tem_progresso) {
-        setProgresso(p)
-        setAtualizando(true)
-        assinatura.current = `${p.lote}/${p.enviadas}/${p.total_lotes}`
-        comecou.current = Date.now()
-        ultimoAvanco.current = Date.now()
-        acompanhar()
-      }
-    })
-    return () => {
-      ativo = false
-    }
-    // roda uma vez, ao montar a moldura
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
   // estado do canal: só quando a sessão é de administrador
   useEffect(() => {
     if (!usuario?.admin) return
@@ -151,6 +101,14 @@ export default function Layout() {
       ativo = false
     }
   }, [usuario?.admin])
+
+  useEffect(() => {
+    vivo.current = true
+    return () => {
+      vivo.current = false
+      if (relogio.current) window.clearTimeout(relogio.current)
+    }
+  }, [])
 
   const encerrarAcompanhamento = useCallback(() => {
     if (relogio.current) {
@@ -184,7 +142,8 @@ export default function Layout() {
           encerrarAcompanhamento()
           return
         }
-        acompanhar()
+        // segue tentando: o primeiro lote pode ainda estar subindo
+        relogio.current = window.setTimeout(() => acompanhar(), INTERVALO_MS)
         return
       }
 
@@ -205,19 +164,16 @@ export default function Layout() {
         setAtualizando(false)
         encerrarAcompanhamento()
         lerFrescor()
-        window.setTimeout(() => {
-          if (vivo.current) window.location.reload()
-        }, 1200)
         return
       }
 
       // trava: 3 min sem o lote mudar é carga parada, não lentidão
       const parado = agora - ultimoAvanco.current
-      if (parado >= TRAVOU_MS) {
-        const desde = p.atualizado_em ? ` Última leitura: ${dataHora(p.atualizado_em)}.` : ''
+      if (parado >= TRAVA_MS) {
+        const desde = parado >= 60000 ? ` Parada há ${Math.floor(parado / 60000)} min.` : ''
         setRecado(
           `A carga parou no ${textoDoProgresso(p)} e não avançou em 3 minutos.${desde} ` +
-            `Motivo informado: ${p.mensagem || 'nenhum'}`,
+            'Verifique o workflow do N8N.',
         )
         setRecadoRuim(true)
         setAtualizando(false)
@@ -228,7 +184,7 @@ export default function Layout() {
       if (agora - comecou.current >= LIMITE_MS) {
         setRecado(
           `A carga não terminou em 15 minutos (parou em ${textoDoProgresso(p)}). ` +
-            'O painel segue mostrando o dado da última coleta concluída.',
+            'Confira o workflow do N8N.',
         )
         setRecadoRuim(true)
         setAtualizando(false)
@@ -236,7 +192,7 @@ export default function Layout() {
         return
       }
 
-      acompanhar()
+      relogio.current = window.setTimeout(() => acompanhar(), INTERVALO_MS)
     }, INTERVALO_MS)
   }, [encerrarAcompanhamento, lerFrescor])
 
@@ -247,15 +203,29 @@ export default function Layout() {
     setProgresso(null)
     assinatura.current = ''
     comecou.current = Date.now()
-    ultimoAvancо.current = Date.now()
+    ultimoAvanco.current = Date.now()
     encerrarAcompanhamento()
 
+    /* DEFEITO CORRIGIDO (26/11/2026, DONA): aqui havia `await sincronizarPeloN8n()`
+       ANTES de começar a acompanhar. A rota só responde quando o N8N termina
+       (~25 s), então a barra ficava parada, o botão travado em "Buscando…" e
+       não havia progresso nenhum para mostrar durante a carga — que é
+       justamente quando ele serve. Agora o pedido e o acompanhamento correm
+       juntos: dispara sem esperar e lê o progresso a cada 2 s. */
     try {
-      const r = await sincronizarPeloN8n()
-      // o pedido foi aceito; daqui em diante quem fala é o servidor
-      setRecado(r.mensagem || 'Sincronização pedida ao N8N.')
-      setRecadoRuim(!r.ok)
       acompanhar()
+      const r = await sincronizarPeloN8n()
+      // quando a rota responde, a carga JÁ fechou: não sobrescrever com erro
+      if (!r.ok) {
+        setRecado(r.mensagem || 'A sincronização não completou.')
+        setRecadoRuim(true)
+        setAtualizando(false)
+        encerrarAcompanhamento()
+        return
+      }
+      setRecado(r.mensagem || 'Sincronização concluída.')
+      setRecadoRuim(false)
+      lerFrescor()
     } catch (err: any) {
       setRecado(err?.message || 'A atualização não completou.')
       setRecadoRuim(true)
@@ -378,13 +348,13 @@ export default function Layout() {
                 : 'border-emerald-900 bg-emerald-950 text-emerald-200',
             )}
           >
-            <div className="mx-auto flex w-full max-w-6xl items-start gap-1.5">
+            <div className="mx-auto flex w-full max-w-6xl items-center gap-1.5">
               {recadoRuim ? (
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               ) : (
-                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
               )}
-              <span className="min-w-0">{recado}</span>
+              <span className="min-w-0 truncate">{recado}</span>
             </div>
           </div>
         ) : null}

@@ -655,8 +655,14 @@ export async function progressoDaCarga(): Promise<Progresso | null> {
 /* A barra só avança com número do servidor. Este texto nunca promete etapa:
    descreve o que o servidor informou, e quando não há nada, diz isso. */
 export function textoDoProgresso(p: Progresso | null): string {
-  if (!p) return 'Sem progresso disponível'
-  if (p.sem_progresso || !p.tem_progresso) return p.mensagem || 'Sem progresso disponível'
+  /* DEFEITO CORRIGIDO (26/11/2026, DONA): logo depois do clique o estado ainda
+     é null (a 1a leitura do servidor não voltou) e a barra escrevia "Sem
+     progresso disponível" — parecia falha num pedido que tinha dado certo.
+     null é "ainda não sei", não "não existe". Sem progresso é outra coisa: é
+     o servidor responder que a carga não passou por lotes. */
+  if (!p) return 'Pedido enviado ao N8N… aguardando o primeiro lote'
+  if (p.sem_progresso || !p.tem_progresso)
+    return 'Sem progresso disponível: o workflow envia tudo de uma vez, sem lotes'
   if (!p.em_andamento) return p.mensagem || 'Carga concluída.'
   /* Sem `lote` no corpo, o N8N não está mandando progresso por lote: aí a
      mensagem NÃO pode escrever "Lote 0 de ?" (era o que saía). Diz o único

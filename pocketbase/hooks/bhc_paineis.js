@@ -102,7 +102,11 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
         )
         if (!loteA.length) break
         for (var ia = 0; ia < loteA.length; ia++) {
-          var gAt = loteA[ia].getInt('grupo')
+          // CAMPO CERTO: 'projeto_group_id'. Usar 'grupo' (que nao existe nesta
+          // colecao) devolvia 0 sempre e a tela dizia "nenhum projeto" com
+          // 3.585 tarefas abertas no banco. Confirmado com o bhc_tv.js, que
+          // le exatamente este campo.
+          var gAt = loteA[ia].getInt('projeto_group_id')
           if (!gAt) continue
           contagem[String(gAt)] = (contagem[String(gAt)] || 0) + 1
         }
@@ -125,9 +129,12 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
     // nome do projeto: bhc_projetos quando existir, senão o grupo
     var nomes = {}
     try {
-      var regsProj = $app.findRecordsByFilter('bhc_projetos', '', '', 500, 0)
+      // CAMPO 'group_id' (nao 'grupo'): o bhc_tv.js ordena por ele, e o nome do
+      // projeto sai dele. Com o campo errado todo projeto aparecia como
+      // "Projeto 331" em vez de "Implantação SpinCare".
+      var regsProj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0)
       for (var ipr = 0; ipr < regsProj.length; ipr++) {
-        nomes[String(regsProj[ipr].getInt('grupo'))] = regsProj[ipr].getString('nome')
+        nomes[String(regsProj[ipr].getInt('group_id'))] = regsProj[ipr].getString('nome')
       }
     } catch (x5) {}
     for (var ipp = 0; ipp < projetos.length; ipp++) {

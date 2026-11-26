@@ -429,11 +429,24 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         } else {
           filtroGrupos = ' && projeto_group_id = ' + gidFiltro
         }
-        var fBase = 'aberta = false && prazo != ""' + filtroGrupos
-        var fOk = 'aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos
-        base = $app.countRecords('bhc_tarefas', fBase)
-        ok = $app.countRecords('bhc_tarefas', fOk)
-      } catch (errAd) {}
+        // $app.countRecords NAO funciona neste runtime: devolve 0 ou lanca, e
+        // o catch escondia — a aderencia aparecia vazia na TV (medido 25/11).
+        // A leitura por findRecordsByFilter e a forma comprovada; conto os
+        // registros devolvidos, em paginas de 500.
+        function contar(filtro) {
+          var total = 0
+          for (var pg = 0; pg < 12; pg++) {
+            var lote = $app.findRecordsByFilter('bhc_tarefas', filtro, 'id', 500, pg * 500)
+            total += lote.length
+            if (lote.length < 500) break
+          }
+          return total
+        }
+        base = contar('aberta = false && prazo != ""' + filtroGrupos)
+        ok = contar('aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos)
+      } catch (errAd) {
+        $app.logger().warn('bhc tv: aderencia falhou', 'erro', String(errAd))
+      }
       return { base: base, ok: ok }
     }
 

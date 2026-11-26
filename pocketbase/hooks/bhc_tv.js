@@ -377,7 +377,11 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       totalBase++
       var gidT = n(t.projeto_group_id)
       var alvos = []
-      if (porGrupo[String(gidT)]) alvos.push(porGrupo[String(gidT)])
+      // A visao geral do painel e a soma dos grupos MARCADOS, nao o portal
+      // inteiro. Defeito medido em 25/11/2026: o painel tinha [331,367] e a
+      // visao geral mostrava 3.585 (todas as abertas do Bitrix) em vez de 176.
+      if (!porGrupo[String(gidT)]) continue
+      alvos.push(porGrupo[String(gidT)])
       alvos.push(geral)
       var pz = msDe(t.prazo)
       // IDADE: dias locais desde criada_em (fonte única, com ou sem prazo)
@@ -410,12 +414,23 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var base = 0
       var ok = 0
       try {
-        var fBase = 'aberta = false && prazo != ""'
-        var fOk = 'aberta = false && prazo != "" && aderente_prazo = true'
-        if (gidFiltro !== null) {
-          fBase += ' && projeto_group_id = ' + gidFiltro
-          fOk += ' && projeto_group_id = ' + gidFiltro
+        // gidFiltro === null significa VISAO GERAL: a aderencia e a soma dos
+        // grupos marcados, nao do portal inteiro. Defeito medido 25/11/2026:
+        // a visao geral lia o portal e a aderencia vinha vazia (base 0).
+        var filtroGrupos = ''
+        if (gidFiltro === null) {
+          if (!grupos.length) return { base: 0, ok: 0 }
+          filtroGrupos = ' && ('
+          for (var ig3 = 0; ig3 < grupos.length; ig3++) {
+            if (ig3 > 0) filtroGrupos += ' || '
+            filtroGrupos += 'projeto_group_id = ' + grupos[ig3]
+          }
+          filtroGrupos += ')'
+        } else {
+          filtroGrupos = ' && projeto_group_id = ' + gidFiltro
         }
+        var fBase = 'aberta = false && prazo != ""' + filtroGrupos
+        var fOk = 'aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos
         base = $app.countRecords('bhc_tarefas', fBase)
         ok = $app.countRecords('bhc_tarefas', fOk)
       } catch (errAd) {}

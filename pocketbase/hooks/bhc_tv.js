@@ -1647,7 +1647,102 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       return { colunas: cols, outros_status: fora, total: tarefas.length }
     }
 
-    function montarGrafico(tarefas) {
+    function montarBarras(gid) {
+      var fim = hojeDia
+      var ini14 = fim - 13
+      var hjB = new Date(fim * 86400000)
+      var anoM = hjB.getUTCFullYear()
+      var mesM = hjB.getUTCMonth()
+      var iniMes = Math.floor(Date.UTC(anoM, mesM, 1) / 86400000)
+      var nomesMes = [
+        'janeiro',
+        'fevereiro',
+        'marco',
+        'abril',
+        'maio',
+        'junho',
+        'julho',
+        'agosto',
+        'setembro',
+        'outubro',
+        'novembro',
+        'dezembro',
+      ]
+      var corte = Math.min(ini14, iniMes)
+      var deIso = isoDe(corte * 86400000 - 86400000)
+      var filtroG = ''
+      if (gid === null) {
+        var partesG = []
+        for (var igB = 0; igB < grupos.length; igB++)
+          partesG.push('projeto_group_id = ' + grupos[igB])
+        filtroG = '(' + (partesG.length ? partesG.join(' || ') : 'projeto_group_id = -999999') + ')'
+      } else {
+        filtroG = 'projeto_group_id = ' + gid
+      }
+      var linhasB = []
+      try {
+        linhasB = ler(
+          'bhc_tarefas',
+          'removida != true && ' +
+            filtroG +
+            ' && (criada_em >= "' +
+            deIso +
+            '" || fechada_em >= "' +
+            deIso +
+            '")',
+          ['criada_em', 'fechada_em'],
+        )
+      } catch (errB2) {
+        $app.logger().warn('bhc tv: barras falharam', 'erro', String(errB2))
+      }
+      var criadasDia = {}
+      var abertaDia = {}
+      var fechaDia = {}
+      for (var ibB = 0; ibB < linhasB.length; ibB++) {
+        var crB = msDe(linhasB[ibB].criada_em)
+        if (crB !== null) {
+          var dCr = diaLocal(crB)
+          criadasDia[String(dCr)] = (criadasDia[String(dCr)] || 0) + 1
+          if (dCr >= iniMes) abertaDia[String(dCr)] = (abertaDia[String(dCr)] || 0) + 1
+        }
+        var feB = msDe(linhasB[ibB].fechada_em)
+        if (feB !== null) {
+          var dFe = diaLocal(feB)
+          if (dFe >= iniMes) fechaDia[String(dFe)] = (fechaDia[String(dFe)] || 0) + 1
+        }
+      }
+      var criadasB = []
+      var somaCriadas = 0
+      for (var id14 = ini14; id14 <= fim; id14++) {
+        var vl14 = criadasDia[String(id14)] || 0
+        somaCriadas += vl14
+        criadasB.push({ dia: rotuloDiaMs(id14 * 86400000), total: vl14 })
+      }
+      var mesB = []
+      var somaA = 0
+      var somaF = 0
+      for (var idM = iniMes; idM <= fim; idM++) {
+        var taB = abertaDia[String(idM)] || 0
+        var tfB = fechaDia[String(idM)] || 0
+        somaA += taB
+        somaF += tfB
+        mesB.push({ dia: rotuloDiaMs(idM * 86400000), abertas: taB, fechadas: tfB })
+      }
+      return {
+        criadas: criadasB,
+        criadas_total: somaCriadas,
+        mes: mesB,
+        mes_rotulo: nomesMes[mesM] + ' de ' + anoM,
+        mes_abertas: somaA,
+        mes_fechadas: somaF,
+        mes_dias: mesB.length,
+        movimentadas: null,
+        movimentadas_nota:
+          'Movimentacao por dia: o Bitrix nao envia a data da ultima interacao — o campo esta vazio em todas as tarefas desta base. Sem esse dado o grafico seria uma linha reta no zero, que mente.',
+      }
+    }
+
+    function montarGrafico(tarefas, gid) {
       // sem título aqui de propósito: são contagens, e contagem não identifica
       // ninguém. É o único template que um painel sem tela_privada mostra sem
       // máscara nenhuma.
@@ -1677,26 +1772,49 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       resp.sort(function (a, b) {
         return b.total - a.total
       })
+      for (var r4 = 0; r4 < resp.length; r4++)
+        resp[r4].pct = tarefas.length > 0 ? pc(resp[r4].total, tarefas.length) : null
       return {
         status: status,
         responsaveis: resp.slice(0, TETO_CARGA_GRAFICO),
         responsaveis_restantes: Math.max(0, resp.length - TETO_CARGA_GRAFICO),
         total: tarefas.length,
+        barras: montarBarras(gid),
       }
     }
 
+    // LISTA EM FILAS (26/11): TODAS as abertas em ATRASADOS / PROXIMOS A VENCER
+    // (7 dias) / NO PRAZO. As sem prazo nao tem lugar honesto em nenhuma das
+    // tres, entao ganham a 4a coluna em vez de sumirem — "toda aberta aparece"
+    // e o requisito mais forte da tarefa.
     function montarLista(tarefas, privada) {
-      var ordenadas = tarefas.slice(0)
-      ordenadas.sort(function (a, b) {
-        var ca = a.cr === null ? 9e15 : a.cr
-        var cb = b.cr === null ? 9e15 : b.cr
-        if (ca !== cb) return ca - cb
+      var atrasados = []
+      var proximos = []
+      var noPrazo = []
+      var semPrazo = []
+      for (var iL = 0; iL < tarefas.length; iL++) {
+        var tL = tarefas[iL]
+        if (tL.pz === null) semPrazo.push(tL)
+        else if (tL.pz < agora) atrasados.push(tL)
+        else if (diaLocal(tL.pz) - hojeDia <= 7) proximos.push(tL)
+        else noPrazo.push(tL)
+      }
+      function porPrazoL(a, b) {
+        if (a.pz === b.pz) return a.idb - b.idb
+        return a.pz - b.pz
+      }
+      function porIdadeL(a, b) {
+        var caL = a.cr === null ? 9e15 : a.cr
+        var cbL = b.cr === null ? 9e15 : b.cr
+        if (caL !== cbL) return caL - cbL
         return a.idb - b.idb
-      })
-      var itens = []
-      for (var i = 0; i < ordenadas.length && i < TETO_LISTA; i++) {
-        var t = ordenadas[i]
-        itens.push({
+      }
+      atrasados.sort(porPrazoL)
+      proximos.sort(porPrazoL)
+      noPrazo.sort(porPrazoL)
+      semPrazo.sort(porIdadeL)
+      function linhaL(t) {
+        return {
           id: t.idb,
           titulo: tituloDe(t, privada),
           resp: t.rnome || 'Sem responsável',
@@ -1704,12 +1822,45 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           fila_dias: t.idade,
           prazo: t.pz === null ? '' : rotuloDiaMs(t.pz),
           atraso_dias: atrasoDias(t, agora),
-        })
+        }
       }
+      function montaL(arr) {
+        var outL = []
+        for (var kL = 0; kL < arr.length && kL < TETO_LISTA; kL++) outL.push(linhaL(arr[kL]))
+        return outL
+      }
+      var todas = atrasados.concat(proximos, noPrazo, semPrazo)
       return {
-        itens: itens,
+        colunas: [
+          {
+            chave: 'atrasados',
+            rotulo: 'Atrasados',
+            total: atrasados.length,
+            itens: montaL(atrasados),
+          },
+          {
+            chave: 'proximos',
+            rotulo: 'Proximos a vencer',
+            total: proximos.length,
+            itens: montaL(proximos),
+            nota: 'ate 7 dias',
+          },
+          {
+            chave: 'no_prazo',
+            rotulo: 'No prazo',
+            total: noPrazo.length,
+            itens: montaL(noPrazo),
+          },
+          {
+            chave: 'sem_prazo',
+            rotulo: 'Sem prazo',
+            total: semPrazo.length,
+            itens: montaL(semPrazo),
+          },
+        ],
+        itens: montaL(todas),
         total: tarefas.length,
-        restantes: Math.max(0, tarefas.length - itens.length),
+        restantes: Math.max(0, todas.length - TETO_LISTA),
       }
     }
 

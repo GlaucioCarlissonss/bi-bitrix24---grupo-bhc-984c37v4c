@@ -83,17 +83,34 @@ routerAdd('POST', '/backend/v1/bhc-paineis', (e) => {
   // ---------- LIST ----------
   if (acao === 'list') {
     // os 10 projetos com mais tarefas abertas, medidos no dado
+    // FILTRO IGUAL AO DA TV (provado em producao): 'aberta = true && removida
+    // != true', ordenado por 'id'. O sort '-prazo' com prazo vazio derrubava a
+    // leitura, e o catch silencioso devolvia lista vazia — a tela mostrava
+    // "nenhum projeto" com 3.585 tarefas no banco. Nunca ordenar por campo
+    // anulavel aqui.
     var contagem = {}
     var abertas = []
     try {
-      abertas = $app.findRecordsByFilter('bhc_tarefas', 'aberta = true', '-prazo', 4000, 0)
+      var pagA = 0
+      while (true) {
+        var loteA = $app.findRecordsByFilter(
+          'bhc_tarefas',
+          'aberta = true && removida != true',
+          'id',
+          500,
+          pagA * 500,
+        )
+        if (!loteA.length) break
+        for (var ia = 0; ia < loteA.length; ia++) {
+          var gAt = loteA[ia].getInt('grupo')
+          if (!gAt) continue
+          contagem[String(gAt)] = (contagem[String(gAt)] || 0) + 1
+        }
+        if (loteA.length < 500) break
+        pagA++
+      }
     } catch (x4) {
-      abertas = []
-    }
-    for (var ia = 0; ia < abertas.length; ia++) {
-      var gAt = abertas[ia].getInt('grupo')
-      if (!gAt) continue
-      contagem[String(gAt)] = (contagem[String(gAt)] || 0) + 1
+      $app.logger().error('bhc-paineis list: leitura de abertas falhou', 'erro', String(x4))
     }
     var pares = []
     var chavesCont = Object.keys(contagem)

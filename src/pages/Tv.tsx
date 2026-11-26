@@ -130,7 +130,13 @@ type Grafico = {
   total: number
   barras?: Barras
 }
-type ColunaLista = { chave: string; rotulo: string; total: number; itens: ItemTarefa[]; nota?: string }
+type ColunaLista = {
+  chave: string
+  rotulo: string
+  total: number
+  itens: ItemTarefa[]
+  nota?: string
+}
 type Lista = {
   itens: ItemTarefa[]
   colunas?: ColunaLista[]
@@ -1277,11 +1283,7 @@ function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; di
           aria-hidden="true"
         >
           <line x1="0" y1="92" x2="100" y2="92" stroke="#334155" strokeWidth="1" />
-          <polyline
-            points={`0,92 ${pontos} 100,92`}
-            fill="rgba(56,189,248,0.10)"
-            stroke="none"
-          />
+          <polyline points={`0,92 ${pontos} 100,92`} fill="rgba(56,189,248,0.10)" stroke="none" />
           <polyline
             points={pontos}
             fill="none"
@@ -1401,7 +1403,11 @@ function GanttSlide({ dados }: { dados: Agregados }) {
                 title={`#${it.id} ${it.titulo}`}
               >
                 <span className="font-mono text-slate-500">#{it.id}</span>{' '}
-                {it.titulo ? it.titulo : <span className="italic text-slate-500">sem descrição</span>}
+                {it.titulo ? (
+                  it.titulo
+                ) : (
+                  <span className="italic text-slate-500">sem descrição</span>
+                )}
               </span>
               <span
                 className="relative h-full min-h-0 min-w-0 flex-1 overflow-hidden rounded bg-slate-800/50"
@@ -1465,7 +1471,7 @@ function GanttSlide({ dados }: { dados: Agregados }) {
             </span>
           </div>
         ))}
-      </div>
+      </Rolagem>
       {/* LEGENDA DE COR: cor com significado fixo precisa do nome ao lado. A
           faixa de aging é neutra de propósito; esta não é. */}
       <div
@@ -1698,144 +1704,151 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
         </Caixa>
       </Linha>
       <Linha className="min-h-0 flex-1">
-      <Caixa titulo="Status do Bitrix">
-        {!g.status.length ? (
-          <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
-            Nenhuma tarefa em aberto.
-          </span>
-        ) : (
-          <div
-            className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-            style={{ gap: '1vw' }}
-          >
-            {/* donut desenhado à mão: a parede precisa de proporção, não de
+        <Caixa titulo="Status do Bitrix">
+          {!g.status.length ? (
+            <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+              Nenhuma tarefa em aberto.
+            </span>
+          ) : (
+            <div
+              className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+              style={{ gap: '1vw' }}
+            >
+              {/* donut desenhado à mão: a parede precisa de proporção, não de
                 tooltip — e biblioteca de gráfico em /tv já estourou card */}
-            <svg viewBox="0 0 160 160" className="h-full shrink-0" style={{ minWidth: '16vh' }}>
-              <circle cx="80" cy="80" r={R} fill="none" stroke="#1e293b" strokeWidth="26" />
-              {g.status.map((s, i) => {
-                const frac = s.total / totalS
-                const dash = frac * C
-                const el = (
-                  <circle
+              <svg viewBox="0 0 160 160" className="h-full shrink-0" style={{ minWidth: '16vh' }}>
+                <circle cx="80" cy="80" r={R} fill="none" stroke="#1e293b" strokeWidth="26" />
+                {g.status.map((s, i) => {
+                  const frac = s.total / totalS
+                  const dash = frac * C
+                  const el = (
+                    <circle
+                      key={s.rotulo}
+                      cx="80"
+                      cy="80"
+                      r={R}
+                      fill="none"
+                      stroke={cores[i % cores.length]}
+                      strokeWidth="26"
+                      strokeDasharray={`${dash} ${C - dash}`}
+                      strokeDashoffset={-acumulado * C}
+                      transform="rotate(-90 80 80)"
+                    />
+                  )
+                  acumulado += frac
+                  return el
+                })}
+                <text
+                  x="80"
+                  y="76"
+                  textAnchor="middle"
+                  fill="#e2e8f0"
+                  fontSize="30"
+                  fontWeight="800"
+                >
+                  {g.total}
+                </text>
+                <text x="80" y="98" textAnchor="middle" fill="#94a3b8" fontSize="13">
+                  em aberto
+                </text>
+              </svg>
+              <ul className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: '0.5vh' }}>
+                {g.status.map((s, i) => (
+                  <li
                     key={s.rotulo}
-                    cx="80"
-                    cy="80"
-                    r={R}
-                    fill="none"
-                    stroke={cores[i % cores.length]}
-                    strokeWidth="26"
-                    strokeDasharray={`${dash} ${C - dash}`}
-                    strokeDashoffset={-acumulado * C}
-                    transform="rotate(-90 80 80)"
-                  />
-                )
-                acumulado += frac
-                return el
-              })}
-              <text x="80" y="76" textAnchor="middle" fill="#e2e8f0" fontSize="30" fontWeight="800">
-                {g.total}
-              </text>
-              <text x="80" y="98" textAnchor="middle" fill="#94a3b8" fontSize="13">
-                em aberto
-              </text>
-            </svg>
-            <ul className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: '0.5vh' }}>
-              {g.status.map((s, i) => (
+                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
+                    style={{ gap: '0.5vw' }}
+                  >
+                    <span
+                      className="shrink-0 rounded-full"
+                      style={{
+                        width: '1vh',
+                        height: '1vh',
+                        minWidth: '7px',
+                        minHeight: '7px',
+                        backgroundColor: cores[i % cores.length],
+                      }}
+                    />
+                    <span
+                      className="min-w-0 flex-1 truncate text-slate-300"
+                      style={{ fontSize: fs(1.85, 0.8, 1.35) }}
+                    >
+                      {s.rotulo}
+                    </span>
+                    <span
+                      className="shrink-0 font-bold tabular-nums text-slate-100"
+                      style={{ fontSize: fs(1.85, 0.8, 1.35) }}
+                    >
+                      {s.total}
+                    </span>
+                    <span
+                      className="shrink-0 text-right tabular-nums text-slate-500"
+                      style={{ fontSize: fs(1.5, 0.64, 1.05), width: '3.2em' }}
+                    >
+                      {Math.round((s.total / totalS) * 100)}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Caixa>
+        <Caixa titulo="Carga por pessoa">
+          {!g.responsaveis.length ? (
+            <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
+              Nenhuma tarefa atribuída.
+            </span>
+          ) : (
+            <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
+              {g.responsaveis.map((r) => (
                 <li
-                  key={s.rotulo}
+                  key={r.nome}
                   className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                  style={{ gap: '0.5vw' }}
+                  style={{ gap: '0.6vw' }}
                 >
                   <span
-                    className="shrink-0 rounded-full"
-                    style={{
-                      width: '1vh',
-                      height: '1vh',
-                      minWidth: '7px',
-                      minHeight: '7px',
-                      backgroundColor: cores[i % cores.length],
-                    }}
-                  />
-                  <span
-                    className="min-w-0 flex-1 truncate text-slate-300"
-                    style={{ fontSize: fs(1.85, 0.8, 1.35) }}
+                    className="min-w-0 truncate text-slate-300"
+                    style={{ width: '34%', fontSize: fs(1.75, 0.74, 1.25) }}
+                    title={r.nome}
                   >
-                    {s.rotulo}
+                    {r.nome}
                   </span>
                   <span
-                    className="shrink-0 font-bold tabular-nums text-slate-100"
-                    style={{ fontSize: fs(1.85, 0.8, 1.35) }}
+                    className="h-[0.6vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
+                    style={{ minHeight: '4px' }}
                   >
-                    {s.total}
+                    <span
+                      className="flex h-full rounded-full"
+                      style={{ width: `${(r.total / totalR) * 100}%`, backgroundColor: AZUL }}
+                    >
+                      <span
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${r.total ? (r.vencidas / r.total) * 100 : 0}%`,
+                          backgroundColor: VERMELHO,
+                        }}
+                      />
+                    </span>
                   </span>
                   <span
-                    className="shrink-0 text-right tabular-nums text-slate-500"
-                    style={{ fontSize: fs(1.5, 0.64, 1.05), width: '3.2em' }}
+                    className="shrink-0 text-right font-bold tabular-nums"
+                    style={{ fontSize: fs(1.85, 0.78, 1.35), minWidth: '2.2em' }}
                   >
-                    {Math.round((s.total / totalS) * 100)}%
+                    {r.total}
                   </span>
                 </li>
               ))}
+              {g.responsaveis_restantes > 0 ? (
+                <li
+                  className="min-h-0 shrink-0 truncate text-slate-500"
+                  style={{ fontSize: fs(1.4, 0.6, 1) }}
+                >
+                  +{g.responsaveis_restantes} pessoa(s) com menos tarefas
+                </li>
+              ) : null}
             </ul>
-          </div>
-        )}
-      </Caixa>
-      <Caixa titulo="Carga por pessoa">
-        {!g.responsaveis.length ? (
-          <span className="text-slate-400" style={{ fontSize: fs(1.9, 0.82, 1.3) }}>
-            Nenhuma tarefa atribuída.
-          </span>
-        ) : (
-          <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-            {g.responsaveis.map((r) => (
-              <li
-                key={r.nome}
-                className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                style={{ gap: '0.6vw' }}
-              >
-                <span
-                  className="min-w-0 truncate text-slate-300"
-                  style={{ width: '34%', fontSize: fs(1.75, 0.74, 1.25) }}
-                  title={r.nome}
-                >
-                  {r.nome}
-                </span>
-                <span
-                  className="h-[0.6vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
-                  style={{ minHeight: '4px' }}
-                >
-                  <span
-                    className="flex h-full rounded-full"
-                    style={{ width: `${(r.total / totalR) * 100}%`, backgroundColor: AZUL }}
-                  >
-                    <span
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${r.total ? (r.vencidas / r.total) * 100 : 0}%`,
-                        backgroundColor: VERMELHO,
-                      }}
-                    />
-                  </span>
-                </span>
-                <span
-                  className="shrink-0 text-right font-bold tabular-nums"
-                  style={{ fontSize: fs(1.85, 0.78, 1.35), minWidth: '2.2em' }}
-                >
-                  {r.total}
-                </span>
-              </li>
-            ))}
-            {g.responsaveis_restantes > 0 ? (
-              <li
-                className="min-h-0 shrink-0 truncate text-slate-500"
-                style={{ fontSize: fs(1.4, 0.6, 1) }}
-              >
-                +{g.responsaveis_restantes} pessoa(s) com menos tarefas
-              </li>
-            ) : null}
-          </ul>
-        )}
-      </Caixa>
+          )}
+        </Caixa>
       </Linha>
     </div>
   )
@@ -1897,7 +1910,10 @@ function BarrasDia({
         <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
           {itens[0].dia}
         </span>
-        <span className="shrink-0 font-semibold tabular-nums text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+        <span
+          className="shrink-0 font-semibold tabular-nums text-slate-400"
+          style={{ fontSize: fs(1.5, 0.6, 1) }}
+        >
           {total} em 14 dias
         </span>
         <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
@@ -1953,11 +1969,29 @@ function BarrasMes({ itens }: { itens: { dia: string; abertas: number; fechadas:
       </div>
       <div className="flex min-w-0 shrink-0 items-center justify-between">
         <span className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 rounded-sm" style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: AMBAR }} />
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: AMBAR,
+            }}
+          />
           <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
             abertas {somaA}
           </span>
-          <span className="shrink-0 rounded-sm" style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: VERDE }} />
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: VERDE,
+            }}
+          />
           <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
             fechadas {somaF}
           </span>
@@ -2017,7 +2051,11 @@ function itemLista(it: ItemTarefa, i: number, tom: string) {
       </span>
       <span
         className="shrink-0 text-right font-semibold tabular-nums"
-        style={{ width: '5.4em', fontSize: fs(1.4, 0.58, 0.98), color: atraso ? VERMELHO : '#64748b' }}
+        style={{
+          width: '5.4em',
+          fontSize: fs(1.4, 0.58, 0.98),
+          color: atraso ? VERMELHO : '#64748b',
+        }}
       >
         {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
       </span>
@@ -2041,7 +2079,13 @@ function ListaSlide({ dados }: { dados: Agregados }) {
       ? l.colunas.filter((c) => c.total > 0)
       : [{ chave: 'todas', rotulo: 'Todas', total: l.total, itens: l.itens }]
   const tomDe = (chave: string) =>
-    chave === 'atrasados' ? VERMELHO : chave === 'proximos' ? AMBAR : chave === 'sem_prazo' ? '#94a3b8' : VERDE
+    chave === 'atrasados'
+      ? VERMELHO
+      : chave === 'proximos'
+        ? AMBAR
+        : chave === 'sem_prazo'
+          ? '#94a3b8'
+          : VERDE
   return (
     <>
       <Legenda

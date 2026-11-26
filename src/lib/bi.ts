@@ -75,6 +75,21 @@ export type LogSync = {
   projetos: number
   duracao_seg: number
   gatilho: string
+  /* Progresso (26/11/2026): só as linhas de lote trazem estes campos. */
+  lote?: number
+  total_lotes?: number
+  enviadas?: number
+  total?: number
+  corrida?: string
+}
+
+/* Uma linha de lote não diz que o dado está pronto: diz ONDE a carga está.
+   Filtrar por aqui mantém a lista de coletas e o "Dados de HH:MM" honestos —
+   sem isso, o cabeçalho mostraria a hora do lote 3 como se a carga tivesse
+   acabado ali. */
+export function ehLinhaDeLote(l: LogSync | null | undefined): boolean {
+  if (!l) return false
+  return l.gatilho === 'lote' || l.status === 'em_andamento'
 }
 
 export type Config = {
@@ -159,9 +174,13 @@ export async function carregarDados(): Promise<Dados> {
     todasAsPaginas<Projeto>('bhc_projetos'),
     todasAsPaginas<Tarefa>('bhc_tarefas'),
     todasAsPaginas<Snapshot>('bhc_snapshots'),
-    pb
-      .collection('bhc_sync_log')
-      .getList<LogSync>(1, 10, { sort: '-iniciado_em', requestKey: null }),
+    pb.collection('bhc_sync_log').getList<LogSync>(1, 10, {
+      sort: '-iniciado_em',
+      // linha de lote diz ONDE a carga está, não que o dado está pronto:
+      // deixá-la na lista faria a tabela de coletas virar 32 linhas de "lote"
+      filter: "gatilho != 'lote'",
+      requestKey: null,
+    }),
     todasAsPaginas<Config>('bhc_config').catch(() => [] as Config[]),
   ])
   const portal = (configs[0]?.bitrix_portal || '').trim().replace(/\/+$/, '')
@@ -596,4 +615,63 @@ export async function sincronizarPeloN8n(): Promise<ResultadoSync> {
     throw new Error(r?.mensagem || 'A sincronização não completou.')
   }
   return r as ResultadoSync
+}
+
+/* ---------- progresso da carga em lotes ----------
+
+   A carga real vai em lotes de 200 (as ~6.300 tarefas viram ~32 pedidos), e o
+   botão Atualizar precisa dizer em que lote está. Quem conta é o servidor, em
+   /backend/v1/bhc-sync-progresso: o navegador não tem como saber, e uma barra
+   calculada no cliente seria enfeite.                                        */
+
+export type Progresso = {
+  ok: boolean
+  em_andamento: boolean
+  tem_progresso: boolean
+  sem_progresso: boolean
+  lote: number
+  total_lotes: number
+  enviadas: number
+  total: number
+  iniciado_em: string
+  atualizado_em: string
+  idade_seg: number
+  parado_seg: number
+  mensagem: string
+  fechado_em?: string
+  corrida?: string
+}
+
+export async function progressoDaCarga(): Promise<Progresso | null> {
+  try {
+    const r = await pb.send('/backend/v1/bhc-sync-progresso', { method: 'GET' })
+    if (!r || r.ok !== true) return null
+    return r as Progresso
+  } catch {
+    return null
+  }
+}
+
+/* A barra só avança com número do servidor. Este texto nunca promete etapa:
+   descreve o que o servidor informou, e quando não há nada, diz isso. */
+export function textoDoProgresso(p: Progresso | null): string {
+  if (!p) return 'Sem progresso disponível'
+  if (p.sem_progresso || !p.tem_progresso) return p.mensagem || 'Sem progresso disponível'
+  if (!p.em_andamento) return p.mensagem || 'Carga concluída.'
+  const partes: string[] = []
+  if (p.lote > 0) partes.push(`Lote ${p.lote} de ${p.total_lotes || '?'}`)
+  if (p.total > 0) partes.push(`${numero(p.enviadas)} de ${numero(p.total)} tarefas`)
+  else if (p.enviadas > 0) partes.push(`${numero(p.enviadas)} tarefas`)
+  return partes.length ? partes.join(' — ') : p.mensagem || 'Carga em andamento'
+}
+
+/* Fração 0..1 apenas quando os dois números existem; null = sem barra. */
+export function fracaoDoProgresso(p: Progresso | null): number | null {
+  if (!p || !p.tem_progresso || p.sem_progresso) return null
+  if (!p.total || !p.total_lotes) return null
+  const porLote = p.enviadas / p.total
+  const porLotes = p.lote / p.total_lotes
+  const f = Math.max(porLote, porLotes)
+  if (!isFinite(f)) return null
+  return Math.min(1, Math.max(0, f))
 }

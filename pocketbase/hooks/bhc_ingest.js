@@ -327,7 +327,50 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       }
     }
 
+    // ---------- progresso: uma linha por lote (26/11/2026) ----------
+    // O N8N manda N lotes e o botão Atualizar precisa mostrar onde a carga
+    // está. A linha vai em bhc_sync_log porque é a linha do tempo oficial das
+    // entradas de dado — e porque $app.save() emite evento de realtime, então
+    // a tela sabe do lote sem ficar perguntando.
+    //
+    // FALHA DE LOG NÃO DERRUBA O LOTE: o dado já foi aplicado; perder a linha
+    // de progresso é ruim, desfazer a carga seria pior.
+    var loteN = inteiro(corpo.lote)
+    var totalLotesN = inteiro(corpo.total_lotes)
+    var totalN = inteiro(corpo.total)
+    var enviadasN = inteiro(corpo.enviadas)
+    // sem o acumulado do N8N, o melhor honesto é lote × tamanho do lote: os
+    // lotes são de tamanho fixo, então a conta bate
+    if (enviadasN === null && loteN !== null) enviadasN = loteN * brutasL.length
+    try {
+      var logLote = new Record($app.findCollectionByNameOrId('bhc_sync_log'))
+      logLote.set('iniciado_em', sqlDat(agora))
+      logLote.set('status', 'em_andamento')
+      logLote.set('gatilho', 'lote')
+      logLote.set('lote', loteN === null ? 0 : loteN)
+      logLote.set('total_lotes', totalLotesN === null ? 0 : totalLotesN)
+      logLote.set('enviadas', enviadasN === null ? out.tarefas : enviadasN)
+      logLote.set('total', totalN === null ? 0 : totalN)
+      logLote.set('corrida', limpar(corpo.corrida))
+      logLote.set(
+        'mensagem',
+        'Lote ' +
+          (loteN === null ? '?' : loteN) +
+          ' de ' +
+          (totalLotesN === null ? '?' : totalLotesN) +
+          ': ' +
+          out.tarefas +
+          ' tarefas aplicadas',
+      )
+      $app.save(logLote)
+    } catch (errLogLote) {
+      $app.logger().warn('bhc ingest: log do lote', 'erro', String(errLogLote))
+    }
+
     out.ok = true
+    out.lote = loteN
+    out.total_lotes = totalLotesN
+    out.enviadas = enviadasN
     out.mensagem =
       'Lote aplicado: ' +
       out.tarefas +

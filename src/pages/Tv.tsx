@@ -1473,7 +1473,7 @@ function GanttSlide({ dados }: { dados: Agregados }) {
         ))}
       </Rolagem>
       {/* LEGENDA DE COR: cor com significado fixo precisa do nome ao lado. A
-          faixa de aging é neutra de propósito; esta não é. */}
+          faixa de aging é neutra de propósito; esta não é. */}{' '}
       <div
         className="flex shrink-0 flex-wrap items-center gap-[1.1vw] pt-[0.2vh] text-slate-400"
         style={{ fontSize: fsMini }}

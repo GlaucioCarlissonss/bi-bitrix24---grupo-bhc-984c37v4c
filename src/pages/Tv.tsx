@@ -1379,6 +1379,10 @@ function Legenda({ esquerda, direita }: { esquerda: string; direita?: string }) 
 }
 
 function GanttSlide({ dados }: { dados: Agregados }) {
+  /* fsTitulo DESTE componente. Ele existia só no KanbanSlide (linha ~1614),
+     e o Gantt o usava fora de escopo — quinto ReferenceError seguido, mesma
+     família: variável usada sem existir no lugar onde o slide renderiza. */
+  const fsTitulo = fs(1.5, 0.62, 1.02)
   const g = dados.gantt
   if (!g) return <SemPayload nome="Gantt" />
   if (!g.itens.length) {

@@ -1028,7 +1028,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         for (var j = 0; j < feRs.length; j++) {
           var msF = msDe(feRs[j].getString('fechada_em'))
           if (msF === null) continue
-          var kf = semana(msF)
+          var kf = chaveSemana(msF)
+          rotulos[kf] = rotuloSemana(msF)
           fechadas[kf] = (fechadas[kf] || 0) + 1
         }
       } catch (errSF) {}
@@ -1049,7 +1050,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         somaF += nF
         var qtd = o - inicio + 1
         out.push({
-          semana: ord[o],
+          semana: rotulos[ord[o]] || String(ord[o]),
           criadas: nC,
           fechadas: nF,
           media_criadas: Math.round((somaC / qtd) * 10) / 10,
@@ -1191,7 +1192,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         carga_restante: cgG.restantes,
         carga_restante_tarefas: cgG.restantes_tarefas,
         serie: seriePorGrupo[String(grupos[ig5])] || [],
-        serie_semanal: serieSemanalDe(gRec.tarefas),
+        serie_semanal: serieSemanalDe(gRec.tarefas, grupos[ig5]),
         total: gRec.tarefas.length,
         fechadas_7d: fechadas7[String(grupos[ig5])] || 0,
         fechadas_detalhe: fechadasDetalhe[String(grupos[ig5])] || [],

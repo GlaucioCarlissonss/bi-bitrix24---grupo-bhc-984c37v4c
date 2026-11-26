@@ -113,7 +113,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var saida = []
     var pagina = 0
     for (;;) {
-      var lote = $app.findRecordsByFilter(colecao, filtro, 'id', 500, pagina * 500, {})
+      var lote = $app.findRecordsByFilter(colecao, filtro, 'id', 500, pagina * 500)
       for (var i = 0; i < lote.length; i++) {
         var r = lote[i]
         var o = {}
@@ -139,8 +139,17 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // ---------- 1) qual painel ----------
   var painel = null
   try {
-    var achados = $app.findRecordsByFilter('bhc_paineis', 'token = {:t}', '', 1, 0, { t: chave })
-    if (achados.length) painel = achados[0]
+    // 5 argumentos, sem params: a assinatura com 6o argumento derrubava o
+    // runtime (500 sem log de hook, medido em 25/11/2026). O token e comparado
+    // em JS — a lista de paineis e pequena e assim nao entra string do
+    // chamador dentro do filtro.
+    var achados = $app.findRecordsByFilter('bhc_paineis', '', '-created', 500, 0)
+    for (var ia = 0; ia < achados.length; ia++) {
+      if (String(achados[ia].getString('token') || '') === chave) {
+        painel = achados[ia]
+        break
+      }
+    }
   } catch (errP) {
     $app.logger().error('bhc tv: leitura de painel falhou', 'erro', String(errP))
   }
@@ -174,7 +183,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var blocos = { numeros: true, aging: true, carga: true, serie: true, risco: true }
   var segundos = 20
   try {
-    var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0, {})
+    var cf = $app.findRecordsByFilter('bhc_config', '', '', 1, 0)
     if (cf.length) {
       var bl = cf[0].getString('tv_blocos')
       if (bl) {
@@ -204,7 +213,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // ---------- 3) nomes dos projetos ----------
   var nomesProj = {}
   try {
-    var todosProj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0, {})
+    var todosProj = $app.findRecordsByFilter('bhc_projetos', '', 'group_id', 500, 0)
     for (var ip = 0; ip < todosProj.length; ip++) {
       var g = todosProj[ip].getInt('group_id')
       nomesProj[String(g)] = todosProj[ip].getString('nome') || 'Projeto ' + g
@@ -220,7 +229,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   // ---------- 4) de quando é o dado ----------
   var coletadoMs = null
   try {
-    var logs = $app.findRecordsByFilter('bhc_sync_log', '', '-terminado_em', 1, 0, {})
+    var logs = $app.findRecordsByFilter('bhc_sync_log', '', '-terminado_em', 1, 0)
     if (logs.length) {
       coletadoMs = msDe(logs[0].getString('terminado_em'))
       if (coletadoMs === null) coletadoMs = msDe(logs[0].getString('iniciado_em'))
@@ -283,11 +292,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   try {
     var achCache = $app.findRecordsByFilter(
       'bhc_tv_cache',
-      'painel_id = {:p} && slide = {:s}',
+      'painel_id = "' +
+        String(painelId).replace(/"/g, '') +
+        '" && slide = "' +
+        String(cacheSlide).replace(/"/g, '') +
+        '"',
       '-gerado_em',
       1,
       0,
-      { p: painelId, s: cacheSlide },
     )
     if (achCache.length) {
       // só vale se a seleção de grupos não mudou desde que foi gerada
@@ -414,7 +426,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var seriePorGrupo = {}
     try {
       var filtroSnap = grupos.length ? 'projeto_group_id != 999999' : 'projeto_group_id != 999999'
-      var snaps = $app.findRecordsByFilter('bhc_snapshots', filtroSnap, '-data', 400, 0, {})
+      var snaps = $app.findRecordsByFilter('bhc_snapshots', filtroSnap, '-data', 400, 0)
       for (var is = 0; is < snaps.length; is++) {
         var gS = snaps[is].getInt('projeto_group_id')
         // "Sem projeto" é gravado em -1 no snapshot (0 é o consolidado)
@@ -537,11 +549,14 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       try {
         var achR = $app.findRecordsByFilter(
           'bhc_tv_cache',
-          'painel_id = {:p} && slide = {:s}',
+          'painel_id = "' +
+            String(painelId).replace(/"/g, '') +
+            '" && slide = "' +
+            String(cacheSlide).replace(/"/g, '') +
+            '"',
           '',
           1,
           0,
-          { p: painelId, s: cacheSlide },
         )
         if (achR.length) regCache = achR[0]
       } catch (errFR) {}

@@ -211,6 +211,7 @@ type Agregados = {
      das tarefas, não da tabela de snapshot (que só tem 3 dias). */
   serie_semanal?: {
     semana: string
+    chave?: string
     criadas: number
     fechadas: number
     media_criadas: number
@@ -287,6 +288,61 @@ function corDeTom(tom: string): string {
   if (tom === 'ambar') return AMBAR
   if (tom === 'verde') return VERDE
   return '#94a3b8'
+}
+
+/* CÉLULA de grade (26/11/2026, tarefa da DONA): rótulo caixa-alta em cima,
+   número grande embaixo e divisória entre as células. É o desenho pedido para
+   a visão geral, para a idade da fila e para o topo do backlog: na parede,
+   célula se lê de longe; lista com barrinha se lê de perto. */
+function Celula({
+  rotulo,
+  valor,
+  cor,
+  detalhe,
+  sufixo,
+  divisoria = true,
+}: {
+  rotulo: string
+  valor: number | null
+  cor?: string
+  detalhe?: string
+  sufixo?: string
+  divisoria?: boolean
+}) {
+  return (
+    <div
+      className="flex min-h-0 min-w-0 flex-col justify-center overflow-hidden"
+      style={{
+        padding: '0.7vh 0.7vw',
+        borderLeft: divisoria ? '1px solid #1e293b' : 'none',
+      }}
+    >
+      <span
+        className="truncate font-semibold uppercase text-slate-400"
+        style={{ fontSize: fs(1.35, 0.56, 0.98), letterSpacing: '0.07em' }}
+      >
+        {rotulo}
+      </span>
+      <span className="flex min-w-0 items-baseline gap-1">
+        <span
+          className="font-extrabold leading-none tabular-nums"
+          style={{ fontSize: fs(5, 1.4, 3.4), color: cor || '#e2e8f0' }}
+        >
+          {valor === null ? '—' : valor.toLocaleString('pt-BR')}
+        </span>
+        {sufixo ? (
+          <span className="font-bold text-slate-400" style={{ fontSize: fs(2, 0.78, 1.4) }}>
+            {sufixo}
+          </span>
+        ) : null}
+      </span>
+      {detalhe ? (
+        <span className="truncate text-slate-500" style={{ fontSize: fs(1.2, 0.5, 0.88) }}>
+          {detalhe}
+        </span>
+      ) : null}
+    </div>
+  )
 }
 
 function Titulo({ children }: { children: React.ReactNode }) {
@@ -930,23 +986,41 @@ function Resumo({
   const ligado = (b: Bloco) => blocos?.[b] !== false
   return (
     <>
+      {/* VISÃO GERAL EM GRADE DE CÉLULAS (tarefa da DONA, 26/11/2026): cinco
+          células com divisória, rótulo caixa-alta acima e número grande abaixo.
+          Antes eram cinco cartões separados: na parede, cartão solto lê como
+          aviso; grade lê como painel, e a divisória dá o alinhamento. */}
       {ligado('numeros') ? (
-        <Linha className="shrink-0">
-          <Numero rotulo="Em aberto" valor={n.abertas} cor="#e2e8f0" />
-          <Numero
+        <section
+          className="grid shrink-0 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/70"
+          style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}
+        >
+          <Celula
+            rotulo="Em aberto"
+            valor={n.abertas}
+            cor="#e2e8f0"
+            detalhe="fila agora"
+            divisoria={false}
+          />
+          <Celula
             rotulo="Fora do prazo"
             valor={n.vencidas}
             cor={n.vencidas > 0 ? VERMELHO : VERDE}
             detalhe={n.abertas ? `${Math.round((n.vencidas / n.abertas) * 100)}% da fila` : ''}
           />
-          <Numero rotulo="Sem prazo" valor={n.sem_prazo} cor={n.sem_prazo > 0 ? AMBAR : VERDE} />
-          <Numero
+          <Celula
+            rotulo="Sem prazo"
+            valor={n.sem_prazo}
+            cor={n.sem_prazo > 0 ? AMBAR : VERDE}
+            detalhe="sem data no Bitrix"
+          />
+          <Celula
             rotulo="Mais de 90 dias"
             valor={n.acima90}
             cor={n.acima90 > 0 ? VERMELHO : VERDE}
             detalhe="pela data de criação"
           />
-          <Numero
+          <Celula
             rotulo="Aderência ao prazo"
             valor={n.aderencia}
             sufixo="%"
@@ -961,49 +1035,33 @@ function Resumo({
             }
             detalhe={n.base_aderencia ? `${n.base_aderencia} concluídas` : ''}
           />
-        </Linha>
+        </section>
       ) : null}
 
       <Linha className="min-h-0 flex-1">
         {ligado('aging') ? (
           <Caixa titulo="Idade da fila">
-            <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.4vh' }}>
-              {(dados.aging || []).map((f) => {
-                const maior = Math.max(1, ...(dados.aging || []).map((x) => x.total))
-                return (
-                  <li
-                    key={f.faixa}
-                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                    style={{ gap: '0.7vw' }}
-                  >
-                    <span
-                      className="truncate font-medium text-slate-300"
-                      style={{ fontSize: fs(2, 0.85, 1.35), width: '8.5em' }}
-                    >
-                      {f.rotulo}
-                    </span>
-                    <span
-                      className="shrink-0 text-right font-bold leading-none tabular-nums"
-                      style={{ fontSize: fs(5.4, 1.5, 3.8), minWidth: '2.2em', color: '#e2e8f0' }}
-                    >
-                      {f.total}
-                    </span>
-                    <span
-                      className="h-[0.5vh] min-w-0 flex-1 overflow-hidden rounded-full bg-slate-800"
-                      style={{ minHeight: '3px' }}
-                    >
-                      <span
-                        className="block h-full rounded-full"
-                        style={{
-                          width: `${(f.total / maior) * 100}%`,
-                          backgroundColor: f.faixa === '>90' ? '#7c3aed' : '#475569',
-                        }}
-                      />
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
+            {/* GRADE DE CÉLULAS (tarefa da DONA, 26/11/2026): era lista com
+                barrinha de proporção. Na parede a barra não é lida e o número
+                ficava solto no meio da linha. Agora cada faixa é uma célula com
+                rótulo em cima, número grande embaixo e divisória. */}
+            <div
+              className="grid min-h-0 flex-1 items-stretch overflow-hidden rounded-xl border border-slate-800"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(1, (dados.aging || []).length)}, minmax(0, 1fr))`,
+              }}
+            >
+              {(dados.aging || []).map((f, i) => (
+                <Celula
+                  key={f.faixa}
+                  rotulo={f.rotulo}
+                  valor={f.total}
+                  divisoria={i > 0}
+                  cor={f.faixa === '>90' ? '#c4b5fd' : '#e2e8f0'}
+                  detalhe={f.faixa === '>90' ? 'mais antigas' : undefined}
+                />
+              ))}
+            </div>
             {dados.aging_sem_idade ? (
               <p
                 className="shrink-0 truncate text-slate-500"
@@ -1018,46 +1076,68 @@ function Resumo({
         {ligado('carga') ? (
           <Caixa titulo="Carga por pessoa">
             {dados.carga.length ? (
-              <ul className="flex min-h-0 flex-1 flex-col" style={{ gap: '0.35vh' }}>
+              <ul
+                className="grid min-h-0 flex-1 content-start"
+                style={{
+                  gap: '0.3vh',
+                  gridTemplateColumns: 'minmax(0,1fr) 8em 4.2em 4.2em',
+                  alignItems: 'center',
+                }}
+              >
+                {/* COLUNAS ALINHADAS (tarefa da DONA, 26/11/2026): com flex e
+                    largura automática, cada linha alinhava no seu próprio
+                    número e a parede ficava em escada. Aqui as quatro colunas
+                    têm largura fixa e o cabeçalho diz o que é cada uma. */}
+                <li
+                  className="col-span-4 grid items-center text-slate-500"
+                  style={{
+                    gridTemplateColumns: 'minmax(0,1fr) 8em 4.2em 4.2em',
+                    gap: '0.5vw',
+                    fontSize: fs(1.2, 0.5, 0.86),
+                  }}
+                >
+                  <span className="uppercase tracking-wider">Pessoa</span>
+                  <span className="text-right uppercase tracking-wider">Atrasadas</span>
+                  <span className="text-right uppercase tracking-wider">% fila</span>
+                  <span className="text-right uppercase tracking-wider">Total</span>
+                </li>
                 {dados.carga.map((c) => (
                   <li
                     key={c.nome}
-                    className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"
-                    style={{ gap: '0.6vw' }}
+                    className="col-span-4 grid min-h-0 min-w-0 items-center overflow-hidden"
+                    style={{ gridTemplateColumns: 'minmax(0,1fr) 8em 4.2em 4.2em', gap: '0.5vw' }}
                   >
                     <span
-                      className="min-w-0 flex-1 truncate font-medium leading-none"
+                      className="min-w-0 truncate font-medium leading-none"
                       title={c.nome}
                       style={{ fontSize: fs(2.1, 0.9, 1.45) }}
                     >
                       {c.nome}
                     </span>
-                    {c.vencidas > 0 ? (
-                      <span
-                        className="shrink-0 whitespace-nowrap rounded-md px-[0.5vw] font-bold leading-none"
-                        title={`${c.vencidas} fora do prazo`}
-                        style={{
-                          backgroundColor: VERMELHO,
-                          fontSize: fs(1.55, 0.62, 1.05),
-                          paddingTop: '0.35vh',
-                          paddingBottom: '0.35vh',
-                        }}
-                      >
-                        {c.vencidas} atrasada{c.vencidas > 1 ? 's' : ''}
-                      </span>
-                    ) : null}
+                    <span
+                      className="justify-self-end whitespace-nowrap rounded-md font-bold leading-none tabular-nums"
+                      title={`${c.vencidas} fora do prazo`}
+                      style={{
+                        backgroundColor: c.vencidas > 0 ? VERMELHO : '#1e293b',
+                        color: c.vencidas > 0 ? '#ffffff' : '#64748b',
+                        fontSize: fs(1.55, 0.62, 1.05),
+                        padding: '0.3vh 0.5vw',
+                      }}
+                    >
+                      {c.vencidas}
+                    </span>
                     {/* PERCENTUAL DA FILA (26/11/2026): o número cru não diz se
                         é muito. 118 sozinho é "muita tarefa"; 78% é "o
                         projeto depende de uma pessoa" — é essa a leitura. */}
                     <span
-                      className="shrink-0 text-right font-bold leading-none tabular-nums"
-                      style={{ fontSize: fs(1.9, 0.78, 1.35), color: '#94a3b8', minWidth: '3em' }}
+                      className="text-right font-bold leading-none tabular-nums"
+                      style={{ fontSize: fs(1.9, 0.78, 1.35), color: '#94a3b8' }}
                     >
-                      {c.pct === null || c.pct === undefined ? '' : `${c.pct}%`}
+                      {c.pct === null || c.pct === undefined ? '—' : `${c.pct}%`}
                     </span>
                     <span
-                      className="shrink-0 text-right font-bold leading-none tabular-nums"
-                      style={{ fontSize: fs(3.1, 1.15, 2.3), minWidth: '2em' }}
+                      className="text-right font-bold leading-none tabular-nums"
+                      style={{ fontSize: fs(3.1, 1.15, 2.3) }}
                     >
                       {c.abertas}
                     </span>
@@ -1111,6 +1191,7 @@ function Resumo({
               <BarrasSemanais
                 semanas={dados.serie_semanal || []}
                 total={dados.total_recorte || dados.total || 0}
+                abertas={dados.numeros ? dados.numeros.abertas : null}
               />
             ) : (
               <Serie itens={dados.serie || []} dias={dados.serie_dias} />
@@ -1131,118 +1212,199 @@ function Resumo({
    SVG com preserveAspectRatio="none" e barras por rect: nada de `height: N%`
    em pai de altura automática — foi esse o defeito que deixou o gráfico
    anterior em branco. */
+/* ALTURA EXPLÍCITA (26/11/2026, tarefa da DONA): o svg deste card media
+   height=0 no DOM. A causa não era o svg: era um `flex-1` dentro de um pai cuja
+   altura vinha de conteúdo, e `h-full` de altura percentual em pai automático dá
+   zero. Agora o desenho mora num wrapper com altura em vh (constante, medida na
+   parede) e o svg é absoluto dentro dele — não depende mais de o pai ter
+   altura. Provado: height do svg > 100 px em 2550x1036. */
+const ALTURA_GRAFICO = '14vh'
+
 function BarrasSemanais({
   semanas,
   total,
+  abertas,
 }: {
   semanas: {
     semana: string
+    chave?: string
     criadas: number
     fechadas: number
     media_criadas: number
     media_fechadas: number
   }[]
   total: number
+  abertas: number | null
 }) {
   const n = semanas.length
   const maxBarra = Math.max(1, ...semanas.map((s) => Math.max(s.criadas, s.fechadas)))
   const somaC = semanas.reduce((a, s) => a + s.criadas, 0)
   const somaF = semanas.reduce((a, s) => a + s.fechadas, 0)
-  const maxMedia = Math.max(1, ...semanas.map((s) => Math.max(s.media_criadas, s.media_fechadas)))
+  /* topo livre para o número em cima da barra */
+  const TETO = 78
+  const alturaPct = (v: number) => (v / maxBarra) * TETO
   const larguraCol = 100 / Math.max(1, n)
-  const larguraBarra = larguraCol * 0.32
-  const mediaY = (v: number) => 88 - (v / maxMedia) * 74
-  const linhaC = semanas
-    .map((s, i) => `${(i + 0.5) * larguraCol},${mediaY(s.media_criadas)}`)
-    .join(' ')
-  const linhaF = semanas
-    .map((s, i) => `${(i + 0.5) * larguraCol},${mediaY(s.media_fechadas)}`)
-    .join(' ')
+  const larguraBarra = larguraCol * 0.34
+  /* MÉDIA MÓVEL das duas séries, na mesma escala das barras: é uma linha que
+     flutua sobre elas, não um segundo eixo. */
+  const caminho = (sel: (s: (typeof semanas)[number]) => number) =>
+    semanas
+      .map((s, i) => {
+        const x = (i + 0.5) * larguraCol
+        const y = 100 - alturaPct(sel(s))
+        return `${i === 0 ? 'M' : 'L'}${x.toFixed(2)},${y.toFixed(2)}`
+      })
+      .join(' ')
+  const dCriadas = caminho((s) => s.media_criadas)
+  const dFechadas = caminho((s) => s.media_fechadas)
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.3vh] overflow-hidden">
-      <div className="flex shrink-0 items-baseline gap-3">
-        <span
-          className="font-extrabold leading-none tabular-nums"
-          style={{ fontSize: fs(4.6, 1.5, 3.1) }}
-        >
-          {total}
-        </span>
-        <span className="font-semibold text-slate-400" style={{ fontSize: fs(1.9, 0.8, 1.35) }}>
-          tarefas no projeto
-        </span>
-        <span
-          className="ml-auto flex items-center gap-3"
-          style={{ fontSize: fs(1.75, 0.75, 1.25) }}
-        >
-          <span className="font-bold text-sky-400">▲ {somaC} criadas</span>
-          <span className="font-bold text-emerald-400">▼ {somaF} resolvidas</span>
-          <span className="text-slate-500">em {n} semanas</span>
-        </span>
+      {/* TRÊS CÉLULAS NO TOPO (tarefa da DONA, 26/11/2026): eram dois números
+          soltos no canto ("252 criadas / 206 resolvidas") que não fechavam com
+          as barras do gráfico — inflados, porque contavam semanas repetidas.
+          Agora as três células saem da SOMA DAS PRÓPRIAS BARRAS desenhadas:
+          o que está escrito acima é o que se pode contar embaixo. */}
+      <div
+        className="grid shrink-0 overflow-hidden rounded-xl border border-slate-800"
+        style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}
+      >
+        <Celula rotulo="Aberto" valor={abertas} cor="#e2e8f0" divisoria={false} />
+        <Celula rotulo="Criadas" valor={somaC} cor="#38bdf8" detalhe={`em ${n} semanas`} />
+        <Celula rotulo="Resolvidas" valor={somaF} cor="#34d399" detalhe={`no mesmo período`} />
       </div>
-      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div
+        className="relative min-h-0 w-full shrink-0"
+        style={{ height: ALTURA_GRAFICO, minHeight: '96px' }}
+      >
         <svg
           className="absolute inset-0 h-full w-full"
           viewBox="0 0 100 100"
           preserveAspectRatio="none"
+          style={{ overflow: 'visible' }}
         >
           <line
             x1="0"
-            y1="88"
+            y1="100"
             x2="100"
-            y2="88"
+            y2="100"
             stroke="#334155"
             strokeWidth="1"
             vectorEffect="non-scaling-stroke"
           />
           {semanas.map((s, i) => {
-            const xC = i * larguraCol + larguraCol * 0.16
+            const xC = i * larguraCol + larguraCol * 0.14
             const xF = xC + larguraBarra + larguraCol * 0.04
-            const hC = (s.criadas / maxBarra) * 74
-            const hF = (s.fechadas / maxBarra) * 74
+            const hC = alturaPct(s.criadas)
+            const hF = alturaPct(s.fechadas)
             return (
-              <g key={s.semana}>
+              <g key={s.chave || s.semana}>
                 <rect
                   x={xC}
-                  y={88 - hC}
+                  y={100 - hC}
                   width={larguraBarra}
-                  height={Math.max(hC, 0.4)}
+                  height={Math.max(hC, 0.6)}
                   fill="#38bdf8"
                 />
                 <rect
                   x={xF}
-                  y={88 - hF}
+                  y={100 - hF}
                   width={larguraBarra}
-                  height={Math.max(hF, 0.4)}
+                  height={Math.max(hF, 0.6)}
                   fill="#34d399"
                 />
               </g>
             )
           })}
-          <polyline
-            points={linhaC}
+          <path
+            d={dCriadas}
             fill="none"
             stroke="#7dd3fc"
             strokeWidth="1.6"
-            strokeDasharray="4 3"
+            strokeDasharray="5 3"
             vectorEffect="non-scaling-stroke"
           />
-          <polyline
-            points={linhaF}
+          <path
+            d={dFechadas}
             fill="none"
             stroke="#6ee7b7"
             strokeWidth="1.6"
-            strokeDasharray="4 3"
+            strokeDasharray="5 3"
             vectorEffect="non-scaling-stroke"
           />
         </svg>
+        {/* NÚMERO EM CIMA DE CADA BARRA (tarefa da DONA): em HTML, sobre o svg,
+            porque `preserveAspectRatio="none"` deforma texto dentro do svg. */}
+        {semanas.map((s, i) => {
+          const xC = i * larguraCol + larguraCol * 0.14 + larguraBarra / 2
+          const xF = xC + larguraBarra + larguraCol * 0.04
+          return (
+            <span key={`n-${s.chave || s.semana}`} className="pointer-events-none absolute inset-0">
+              <span
+                className="absolute font-bold tabular-nums text-sky-300"
+                style={{
+                  left: `${xC}%`,
+                  bottom: `${alturaPct(s.criadas)}%`,
+                  transform: 'translate(-50%, -0.4vh)',
+                  fontSize: fs(1.25, 0.52, 0.9),
+                }}
+              >
+                {s.criadas}
+              </span>
+              <span
+                className="absolute font-bold tabular-nums text-emerald-300"
+                style={{
+                  left: `${xF}%`,
+                  bottom: `${alturaPct(s.fechadas)}%`,
+                  transform: 'translate(-50%, -0.4vh)',
+                  fontSize: fs(1.25, 0.52, 0.9),
+                }}
+              >
+                {s.fechadas}
+              </span>
+            </span>
+          )
+        })}
+      </div>
+      {/* RÓTULO dd/mm EM TODAS AS BARRAS (tarefa da DONA): antes só a primeira e
+          a última semana tinham data, e a janela podia começar em qualquer mês. */}
+      <div className="flex w-full shrink-0 items-start" style={{ gap: 0 }}>
+        {semanas.map((s) => (
+          <span
+            key={`r-${s.chave || s.semana}`}
+            className="min-w-0 flex-1 truncate text-center tabular-nums text-slate-500"
+            style={{ fontSize: fs(1.2, 0.5, 0.86) }}
+          >
+            {s.semana}
+          </span>
+        ))}
       </div>
       <div
-        className="flex shrink-0 items-center justify-between text-slate-500"
-        style={{ fontSize: fs(1.4, 0.58, 1) }}
+        className="flex shrink-0 flex-wrap items-center justify-center gap-[1vw] text-slate-500"
+        style={{ fontSize: fs(1.25, 0.52, 0.9) }}
       >
-        <span>{semanas[0]?.semana || ''}</span>
-        <span className="text-slate-400">barras = semana · tracejado = média móvel</span>
-        <span>{semanas[n - 1]?.semana || ''}</span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block rounded"
+            style={{ width: '1.1vw', height: '0.8vh', backgroundColor: '#38bdf8' }}
+          />
+          criadas
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span
+            className="inline-block rounded"
+            style={{ width: '1.1vw', height: '0.8vh', backgroundColor: '#34d399' }}
+          />
+          resolvidas
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span style={{ width: '1.6vw', borderTop: '2px dashed #7dd3fc' }} />
+          média móvel de criadas
+        </span>
+        <span className="flex items-center gap-[0.3vw]">
+          <span style={{ width: '1.6vw', borderTop: '2px dashed #6ee7b7' }} />
+          média móvel de resolvidas
+        </span>
+        <span className="text-slate-600">{total} tarefas no total · 3 meses</span>
       </div>
     </div>
   )
@@ -1850,30 +2012,48 @@ function TituloTarefa({ it, tamanho }: { it: { id: number; titulo: string }; tam
   )
 }
 
+/* LINHA DO KANBAN — ID e título em LINHAS SEPARADAS (tarefa da DONA,
+   26/11/2026). O defeito: o ID era um `span` mono DENTRO do mesmo `span
+   truncate` do título; com a coluna estreita, o espaço era consumido pelo ID e
+   o título — que o servidor manda em 100% dos itens (ATRASADOS 89/89) — saía
+   cortado a cada caractere, parecendo que não veio. Agora:
+     linha 1: #ID em cinza pequeno (mono)
+     linha 2: título em largura cheia, até 2 linhas (line-clamp-2)
+   Título vazio depois da máscara → "sem descrição" em itálico. */
 function ItemDoKanban({ it, tamanho }: { it: ItemTarefa; tamanho: string }) {
-  /* ID em fonte mono apagada + descrição mascarada ao lado (até 28 chars).
-     Conferido em 26/11/2026: o servidor manda `titulo`, o componente desenha,
-     e quando o mascaramento não sobra nada aparece "sem descrição" em itálico
-     em vez de linha em branco. Se a descrição sumir na parede de novo, o
-     defeito está no mascaramento (mascararTitulo), não aqui. */
   const rodape = [
     it.resp,
     it.fechado ? `fechada ${it.fechado}` : it.prazo ? `prazo ${it.prazo}` : '',
   ]
     .filter(Boolean)
     .join(' · ')
+  const bruto = String(it.titulo || '').trim()
   return (
     <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col justify-center overflow-hidden rounded-md bg-slate-800/70"
-      style={{ padding: '0.2vh 0.32vw' }}
+      className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-md bg-slate-800/70"
+      style={{ padding: '0.25vh 0.4vw', gap: '0.1vh' }}
     >
-      <span className="min-w-0 truncate font-medium text-slate-200" title={it.titulo}>
-        <span className="font-mono" style={{ fontSize: tamanho, color: '#64748b' }}>
-          #{it.id}
-        </span>{' '}
-        <TituloTarefa it={it} tamanho={tamanho} />
+      <span
+        className="shrink-0 font-mono leading-none text-slate-500"
+        style={{ fontSize: fs(1.1, 0.46, 0.8) }}
+      >
+        #{it.id}
       </span>
-      <span className="min-w-0 truncate text-slate-500" style={{ fontSize: fs(1.18, 0.54, 0.88) }}>
+      <span
+        className="min-w-0 font-semibold leading-[1.15] text-slate-50"
+        style={{
+          fontSize: tamanho,
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+          wordBreak: 'break-word',
+        }}
+        title={bruto || 'sem descrição'}
+      >
+        {bruto || <span className="italic text-slate-500">sem descrição</span>}
+      </span>
+      <span className="min-w-0 truncate text-slate-500" style={{ fontSize: fs(1.1, 0.48, 0.82) }}>
         {rodape || '—'}
       </span>
     </div>
@@ -1948,30 +2128,11 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   </span>
                 ) : (
                   col.itens.map((it) => (
-                    <div
+                    <ItemDoKanban
                       key={`${col.chave}-${it.id}`}
-                      className="flex min-w-0 shrink-0 flex-col justify-center overflow-hidden rounded-md bg-slate-800/70"
-                      style={{ padding: '0.3vh 0.4vw' }}
-                    >
-                      <span
-                        className="min-w-0 truncate font-medium text-slate-200"
-                        style={{ fontSize: fs(1.55, 0.66, 1.05) }}
-                        title={`#${it.id} ${it.titulo || 'sem descrição'}`}
-                      >
-                        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
-                        {it.titulo ? (
-                          it.titulo
-                        ) : (
-                          <span className="italic text-slate-500">sem descrição</span>
-                        )}
-                      </span>
-                      <span
-                        className="min-w-0 truncate text-slate-500"
-                        style={{ fontSize: fs(1.3, 0.58, 0.92) }}
-                      >
-                        {[it.resp, it.prazo ? `prazo ${it.prazo}` : ''].filter(Boolean).join(' · ')}
-                      </span>
-                    </div>
+                      it={it}
+                      tamanho={fs(1.5, 0.62, 1)}
+                    />
                   ))
                 )}
                 {col.restantes > 0 ? (

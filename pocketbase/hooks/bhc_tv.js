@@ -1040,14 +1040,22 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         var r = regs[i]
         var linha = {
           semana: '',
+          chave: '',
           criadas: 0,
           fechadas: 0,
           media_criadas: 0,
           media_fechadas: 0,
           total_projeto: 0,
         }
+        /* `chave` ('AAAA-SS') é a ordem verdadeira. O rótulo 'dd/mm/aa' NÃO
+           ordena: em ordem de texto, '01/11/26' vem antes de '23/08/26' — foi
+           por isso que a TV mostrou a janela embaralhada e começando em 01/11. */
         try {
-          linha.semana = String(r.getString('semana') || '')
+          linha.chave = String(r.getString('chave') || '')
+        } catch (e0) {}
+        try {
+          var rot = String(r.getString('semana') || '')
+          linha.semana = rot.length > 5 ? rot.slice(0, 5) : rot
         } catch (e1) {}
         try {
           linha.criadas = r.getInt('criadas')
@@ -1067,6 +1075,25 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           linha.total_projeto = r.getInt('total_projeto')
         } catch (e6) {}
         out.push(linha)
+      }
+      /* JANELA DE 3 MESES, ANTIGO À ESQUERDA (tarefa da DONA, 26/11/2026):
+         a coleção já é regravada com 13 semanas fixas terminando nesta
+         (migração 0028), mas a ordem é conferida aqui pela `chave` — nunca
+         pelo rótulo — e o corte é feito pelo MAIOR conjunto de chaves. */
+      out.sort(function (a, b) {
+        return a.chave < b.chave ? -1 : a.chave > b.chave ? 1 : 0
+      })
+      if (out.length > 13) out = out.slice(out.length - 13)
+      /* MÉDIA MÓVEL DENTRO DA JANELA EXIBIDA: a média gravada é cumulativa
+         desde o início da coleção; na parede ela tem de contar do primeiro
+         ponto que está na tela, senão a linha começa alta e desce. */
+      var somaC = 0
+      var somaF = 0
+      for (var im2 = 0; im2 < out.length; im2++) {
+        somaC += out[im2].criadas
+        somaF += out[im2].fechadas
+        out[im2].media_criadas = Math.round((somaC / (im2 + 1)) * 10) / 10
+        out[im2].media_fechadas = Math.round((somaF / (im2 + 1)) * 10) / 10
       }
       return out
     }
@@ -1408,17 +1435,21 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         ? Math.round((cgFinal.lista[0].abertas / conjunto.geral.numeros.abertas) * 1000) / 10
         : 0
     /* o card de gestão também na visão geral: soma das semanas de todos os grupos */
+    /* a soma da visão geral também é indexada pela CHAVE, não pelo rótulo:
+       com o rótulo, semanas de projetos diferentes caíam em chaves fora de
+       ordem e o gráfico da visão geral desenhava pontos no passado. */
     var semGeral = {}
     for (var ig8 = 0; ig8 < chvGr.length; ig8++) {
       var arrW = conjunto.porGrupo[chvGr[ig8]].serie_semanal || []
       for (var jw = 0; jw < arrW.length; jw++) {
-        var k = arrW[jw].semana
-        if (!semGeral[k]) semGeral[k] = { semana: k, criadas: 0, fechadas: 0 }
+        var k = arrW[jw].chave || arrW[jw].semana
+        if (!semGeral[k]) semGeral[k] = { semana: arrW[jw].semana, criadas: 0, fechadas: 0 }
         semGeral[k].criadas += arrW[jw].criadas
         semGeral[k].fechadas += arrW[jw].fechadas
       }
     }
     var ordG = Object.keys(semGeral).sort()
+    if (ordG.length > 13) ordG = ordG.slice(ordG.length - 13)
     corpo.serie_semanal = []
     var sC = 0
     var sF = 0
@@ -1426,7 +1457,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       sC += semGeral[ordG[og]].criadas
       sF += semGeral[ordG[og]].fechadas
       corpo.serie_semanal.push({
-        semana: ordG[og],
+        semana: semGeral[ordG[og]].semana,
+        chave: ordG[og],
         criadas: semGeral[ordG[og]].criadas,
         fechadas: semGeral[ordG[og]].fechadas,
         media_criadas: Math.round((sC / (og + 1)) * 10) / 10,

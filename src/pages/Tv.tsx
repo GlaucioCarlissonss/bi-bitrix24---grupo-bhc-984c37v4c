@@ -1470,7 +1470,7 @@ function GanttSlide({ dados }: { dados: Agregados }) {
         {/* SEM PRAZO no fim, cinza TRACEJADA: antes estas tarefas não apareciam
             no gantt — esconder 24 de 151 era mentir sobre o tamanho da fila —
             e, quando apareciam em outro lugar, saíam vermelhas sem ter vencido. */}
-        {semPrazo.map((it) => (
+        {(g.sem_prazo_itens || []).map((it) => (
           <div
             key={`sp-${it.id}`}
             className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"

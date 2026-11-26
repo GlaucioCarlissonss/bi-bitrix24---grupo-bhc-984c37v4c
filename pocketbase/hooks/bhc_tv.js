@@ -1029,11 +1029,28 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       var criadas = {}
       var fechadas = {}
       try {
-        var todasProj = ler('bhc_tarefas', 'removida != true', [
-          'projeto_group_id',
-          'criada_em',
-          'fechada_em',
-        ])
+        /* `ler` com filtro composto volta vazio neste runtime (medido: 0
+           semanas). Aqui: as ABERTAS já estão em memória (`tarefas`) e as
+           FECHADAS saem de uma leitura simples, uma condição só. */
+        var todasProj = []
+        for (var tA = 0; tA < tarefas.length; tA++) {
+          todasProj.push({ projeto_group_id: gid, criada_em: tarefas[tA].cr, fechada_em: null })
+        }
+        var fechSimples = []
+        try {
+          fechSimples = $app.findRecordsByFilter('bhc_tarefas', 'aberta = false', 'id', 2000, 0)
+        } catch (errFs) {
+          fechSimples = []
+        }
+        for (var fS = 0; fS < fechSimples.length; fS++) {
+          var gFs = n(fechSimples[fS].getInt('projeto_group_id'))
+          if (gid !== null && gid !== undefined && gFs !== gid) continue
+          todasProj.push({
+            projeto_group_id: gFs,
+            criada_em: fechSimples[fS].getString('criada_em'),
+            fechada_em: fechSimples[fS].getString('fechada_em'),
+          })
+        }
         for (var it3 = 0; it3 < todasProj.length; it3++) {
           var rT = todasProj[it3]
           if (gid !== null && gid !== undefined && n(rT.projeto_group_id) !== gid) continue

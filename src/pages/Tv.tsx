@@ -207,6 +207,15 @@ type Agregados = {
   concentracao_pct: number | null
   serie: { data: string; abertas: number }[]
   serie_dias?: number
+  /* série semanal do card de gestão (26/11/2026): vem de criada_em/fechada_em
+     das tarefas, não da tabela de snapshot (que só tem 3 dias). */
+  serie_semanal?: {
+    semana: string
+    criadas: number
+    fechadas: number
+    media_criadas: number
+    media_fechadas: number
+  }[]
   risco: { texto: string; tom: string }[]
   vazio: boolean
   total_recorte: number
@@ -1085,13 +1094,157 @@ function Resumo({
       {ligado('serie') ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <Caixa
-            titulo={ehGeral ? 'Backlog do painel ao longo do tempo' : 'Backlog ao longo do tempo'}
+            titulo={
+              ehGeral
+                ? 'Backlog do painel · criadas x resolvidas por semana'
+                : 'Backlog do projeto · criadas x resolvidas por semana'
+            }
           >
-            <Serie itens={dados.serie || []} dias={dados.serie_dias} />
+            {/* CARD NOVO (26/11/2026, DONA): o gráfico antigo lia `serie`, que só
+                tem os 3 dias de snapshot — e por isso dizia "histórico curto" e
+                desenhava quase nada. A tabela de snapshot nasceu em 24/11.
+                O histórico real está nas próprias tarefas: `criada_em` e
+                `fechada_em` dão 13 semanas. O servidor agora manda
+                `serie_semanal` (criadas, fechadas e as duas médias móveis) e
+                este card desenha as barras das duas séries mais as médias. */}
+            {(dados.serie_semanal || []).length ? (
+              <BarrasSemanais
+                semanas={dados.serie_semanal || []}
+                total={dados.total_recorte || dados.total || 0}
+              />
+            ) : (
+              <Serie itens={dados.serie || []} dias={dados.serie_dias} />
+            )}
           </Caixa>
         </div>
       ) : null}
     </>
+  )
+}
+
+/* BARRAS SEMANAIS — criadas x resolvidas, com as duas médias móveis.
+   Pedido do Glácio (26/11): "um período maior, o número total de tarefas do
+   projeto, uma linha do tempo de 3 meses com colunas e uma linha de média
+   móvel do que foi aberto e do que foi resolvido na semana".
+   Desenho: 13 colunas por semana, duas barras por semana (azul = criada,
+   verde = resolvida), e duas linhas por cima (média móvel de cada série).
+   SVG com preserveAspectRatio="none" e barras por rect: nada de `height: N%`
+   em pai de altura automática — foi esse o defeito que deixou o gráfico
+   anterior em branco. */
+function BarrasSemanais({
+  semanas,
+  total,
+}: {
+  semanas: {
+    semana: string
+    criadas: number
+    fechadas: number
+    media_criadas: number
+    media_fechadas: number
+  }[]
+  total: number
+}) {
+  const n = semanas.length
+  const maxBarra = Math.max(1, ...semanas.map((s) => Math.max(s.criadas, s.fechadas)))
+  const somaC = semanas.reduce((a, s) => a + s.criadas, 0)
+  const somaF = semanas.reduce((a, s) => a + s.fechadas, 0)
+  const maxMedia = Math.max(1, ...semanas.map((s) => Math.max(s.media_criadas, s.media_fechadas)))
+  const larguraCol = 100 / Math.max(1, n)
+  const larguraBarra = larguraCol * 0.32
+  const mediaY = (v: number) => 88 - (v / maxMedia) * 74
+  const linhaC = semanas
+    .map((s, i) => `${(i + 0.5) * larguraCol},${mediaY(s.media_criadas)}`)
+    .join(' ')
+  const linhaF = semanas
+    .map((s, i) => `${(i + 0.5) * larguraCol},${mediaY(s.media_fechadas)}`)
+    .join(' ')
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-[0.3vh] overflow-hidden">
+      <div className="flex shrink-0 items-baseline gap-3">
+        <span
+          className="font-extrabold leading-none tabular-nums"
+          style={{ fontSize: fs(4.6, 1.5, 3.1) }}
+        >
+          {total}
+        </span>
+        <span className="font-semibold text-slate-400" style={{ fontSize: fs(1.9, 0.8, 1.35) }}>
+          tarefas no projeto
+        </span>
+        <span
+          className="ml-auto flex items-center gap-3"
+          style={{ fontSize: fs(1.75, 0.75, 1.25) }}
+        >
+          <span className="font-bold text-sky-400">▲ {somaC} criadas</span>
+          <span className="font-bold text-emerald-400">▼ {somaF} resolvidas</span>
+          <span className="text-slate-500">em {n} semanas</span>
+        </span>
+      </div>
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <svg
+          className="absolute inset-0 h-full w-full"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
+          <line
+            x1="0"
+            y1="88"
+            x2="100"
+            y2="88"
+            stroke="#334155"
+            strokeWidth="1"
+            vectorEffect="non-scaling-stroke"
+          />
+          {semanas.map((s, i) => {
+            const xC = i * larguraCol + larguraCol * 0.16
+            const xF = xC + larguraBarra + larguraCol * 0.04
+            const hC = (s.criadas / maxBarra) * 74
+            const hF = (s.fechadas / maxBarra) * 74
+            return (
+              <g key={s.semana}>
+                <rect
+                  x={xC}
+                  y={88 - hC}
+                  width={larguraBarra}
+                  height={Math.max(hC, 0.4)}
+                  fill="#38bdf8"
+                />
+                <rect
+                  x={xF}
+                  y={88 - hF}
+                  width={larguraBarra}
+                  height={Math.max(hF, 0.4)}
+                  fill="#34d399"
+                />
+              </g>
+            )
+          })}
+          <polyline
+            points={linhaC}
+            fill="none"
+            stroke="#7dd3fc"
+            strokeWidth="1.6"
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+          />
+          <polyline
+            points={linhaF}
+            fill="none"
+            stroke="#6ee7b7"
+            strokeWidth="1.6"
+            strokeDasharray="4 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      </div>
+      <div
+        className="flex shrink-0 items-center justify-between text-slate-500"
+        style={{ fontSize: fs(1.4, 0.58, 1) }}
+      >
+        <span>{semanas[0]?.semana || ''}</span>
+        <span className="text-slate-400">barras = semana · tracejado = média móvel</span>
+        <span>{semanas[n - 1]?.semana || ''}</span>
+      </div>
+    </div>
   )
 }
 

@@ -1551,6 +1551,37 @@ function corDoTom(tom?: string): string {
    rodapé). Antes a coluna Concluída mostrava só o ID porque a linha não tinha
    o campo; agora o rodapé troca de assunto conforme a coluna — prazo em aberto,
    data de fechamento em Concluída. */
+/* TÍTULO DA TAREFA NA PAREDE — mascarado, e a função NÃO EXISTIA (26/11/2026).
+   `TituloTarefa` era usada no gantt e no kanban e nunca foi declarada: cada
+   slide que tentava desenhá-la derrubava a TV inteira para branco. Esta é a
+   peça de LGPD do modo TV, então além de faltar ela é a que mais importa.
+
+   Regra: a TV nunca mostra o título cru. O servidor já manda mascarado quando
+   o painel não é tela privada, mas esta tela mascara de novo — defesa em
+   profundidade, porque um dia o campo pode voltar inteiro e ninguém notaria.
+   Sem descrição útil: "sem descrição" em itálico, que é informação honesta na
+   parede (não é o mesmo que tarefa sem assunto). */
+function TituloTarefa({ it, tamanho }: { it: { id: number; titulo: string }; tamanho: string }) {
+  const bruto = String(it.titulo || '')
+    .replace(/\bPAC(IENTE)?\b/gi, '•')
+    .replace(/\s+/g, ' ')
+    .trim()
+  // 28 caracteres: cabe na coluna e não carrega nome próprio inteiro
+  const curto = bruto.length > 28 ? bruto.slice(0, 27).trimEnd() + '…' : bruto
+  if (!curto || curto.replace(/[^\p{L}\p{N}]/gu, '').length < 3) {
+    return (
+      <span className="italic text-slate-500" style={{ fontSize: tamanho }}>
+        sem descrição
+      </span>
+    )
+  }
+  return (
+    <span className="truncate text-slate-200" style={{ fontSize: tamanho }} title={`#${it.id}`}>
+      {curto}
+    </span>
+  )
+}
+
 function ItemDoKanban({ it, tamanho }: { it: ItemTarefa; tamanho: string }) {
   const rodape = [
     it.resp,

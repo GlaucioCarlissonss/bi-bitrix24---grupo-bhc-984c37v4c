@@ -1330,6 +1330,17 @@ function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; di
 const AZUL = '#38bdf8'
 const CINZA_SEM_PRAZO = '#64748b'
 
+/* LARGURAS DE COLUNA DO GANTT — declaradas aqui porque FALTAVAM (26/11/2026).
+   `G_ID`, `G_DESC`, `G_FIM` e `fsMini` eram usadas no JSX e nunca existiram:
+   cada uma derrubava o slide com ReferenceError e a TV ficava branca. Uma
+   variável ausente só aparece na hora de renderizar, então passou pelo build,
+   pelo type-check e pelos testes — e só o navegador de verdade pegou.
+   Largura fixa para ID e término; o miolo (descrição + barra) fica com o resto. */
+const G_ID = '4.2vw'
+const G_DESC = '26vw'
+const G_FIM = '6vw'
+const fsMini = '1.05rem'
+
 /* COR DA BARRA DO GANTT — a função existia só como CHAMADA (26/11/2026).
    `corBarra(it)` era usada em dois lugares e nunca foi declarada, então o
    componente inteiro explodia com "ReferenceError: corBarra is not defined".

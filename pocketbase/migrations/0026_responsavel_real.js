@@ -45,7 +45,7 @@ migrate(
           ' SELECT r.nome FROM bhc_responsaveis r' +
           ' WHERE r.bitrix_id = bhc_tarefas.responsavel_id AND ' +
           NOME_REAL +
-          ' LIMIT 1), 'Responsável #' || responsavel_id) ' +
+          " LIMIT 1), 'Responsável #' || responsavel_id) " +
           'WHERE responsavel_id > 0 AND ' +
           VAZIO_OU_GENERICO,
       )

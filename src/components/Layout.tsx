@@ -51,6 +51,15 @@ const INTERVALO_MS = 2000
 const LIMITE_MS = 15 * 60 * 1000
 const TRAVA_MS = 3 * 60 * 1000
 
+/* A rota de progresso prefixa a mensagem de fechamento com "Carga fechada: " e
+   o hook de ingestão já devolve o texto com o mesmo prefixo — saía "Carga
+   fechada: Carga fechada: 7004 tarefas...". Defeito cosmético de 26/11: o dado
+   estava certo, o texto é que gaguejava. Aqui só colapsa o prefixo repetido. */
+function semGagueira(m?: string | null): string {
+  if (!m) return ''
+  return m.replace(/^(Carga fechada:\s*)+/i, 'Carga fechada: ').trim()
+}
+
 export default function Layout() {
   const usuario = useSessao()
   const local = useLocation()
@@ -157,7 +166,7 @@ export default function Layout() {
       if (!p.em_andamento) {
         // fechou: recarrega a tela para o número novo aparecer
         setRecado(
-          p.mensagem ||
+          semGagueira(p.mensagem) ||
             (p.fechado_em ? `Carga concluída às ${dataHora(p.fechado_em)}.` : 'Carga concluída.'),
         )
         setRecadoRuim(false)
@@ -223,7 +232,7 @@ export default function Layout() {
         encerrarAcompanhamento()
         return
       }
-      setRecado(r.mensagem || 'Sincronização concluída.')
+      setRecado(semGagueira(r.mensagem) || 'Sincronização concluída.')
       setRecadoRuim(false)
       lerFrescor()
     } catch (err: any) {

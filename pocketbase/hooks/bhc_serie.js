@@ -73,7 +73,23 @@ routerAdd('GET', '/backend/v1/bhc-serie-refresh', (e) => {
     return a + '-' + ('00' + semana).slice(-2)
   }
 
-  /* rótulo 'dd/mm' do primeiro dia da semana daquele dia */
+  /* RÓTULO A PARTIR DA CHAVE ano-semana (27/11/2026)
+     A chave é `AAAA-SS`, onde SS é a semana do ano contada de 1º de janeiro.
+     Para virar data: 1º de janeiro do ano + SS semanas. É o único jeito de
+     TODOS os grupos darem o mesmo rótulo para a mesma semana — a data do
+     registro varia de grupo para grupo, a chave não. */
+  function rotuloDaChave(chave) {
+    var s = String(chave || '')
+    if (s.length < 6 || s.charAt(4) !== '-') return ''
+    var a = parseInt(s.slice(0, 4), 10)
+    var ss = parseInt(s.slice(5, 7), 10)
+    if (isNaN(a) || isNaN(ss)) return ''
+    var ms = Date.UTC(a, 0, 1) + ss * 604800000
+    var d = new Date(ms)
+    return ('0' + d.getUTCDate()).slice(-2) + '/' + ('0' + (d.getUTCMonth() + 1)).slice(-2)
+  }
+
+  /* rótulo 'dd/mm' do primeiro dia da semana daquele dia (fallback) */
   function rotuloDe(dia) {
     if (!dia) return ''
     var a = parseInt(dia.slice(0, 4), 10)
@@ -205,7 +221,15 @@ routerAdd('GET', '/backend/v1/bhc-serie-refresh', (e) => {
         /* rótulo 'dd/mm' + ano curto: sem o ano, duas semanas de meses
            diferentes caíam no mesmo '04/10' e a parede mostrava 13 barras com
            rótulos repetidos (medido: 04/10 e 25/10 apareciam duas vezes). */
-        var rot = rotuloDe(it.dia) || it.chave
+        /* RÓTULO = INÍCIO DA SEMANA, NUNCA A DATA DO REGISTRO (27/11/2026).
+           O defeito: `it.dia` é o MENOR dia que caiu naquela semana, então a
+           mesma semana saía com dois rótulos — o grupo 331 (tarefas do dia 23)
+           e o 367 (do dia 25) caíam ambos na semana 2026-34 e a parede
+           desenhava "23/08" e "25/08" como se fossem duas semanas. Medido:
+           "04/10" e "25/10" apareciam DUAS VEZES no eixo.
+           Agora o rótulo é calculado da CHAVE (ano + semana do ano), que é a
+           identidade real da semana: todos os grupos dão o mesmo rótulo. */
+        var rot = rotuloDaChave(it.chave) || rotuloDe(it.dia) || it.chave
         var anoCurto = String(it.chave).slice(2, 4)
         reg.set('semana', rot + '/' + anoCurto)
         reg.set('criadas', it.criadas)

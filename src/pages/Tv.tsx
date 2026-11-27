@@ -1824,12 +1824,21 @@ function EixoDeDatas({ de, ate }: { de: number; ate: number }) {
     cursor += dia
   }
 
-  /* Janela curta: se as marcas ficarem a menos de ~4% uma da outra, mostra só
-   * o dia 1 e 15 para não sobrepor número. */
+  /* DENSIDADE DA RÉGUA — depende do tamanho da janela, não de um número fixo.
+   * Numa janela de 1 ano cada dia ocupa ~0,17% da largura: qualquer número
+   * escrito ali vira sopa. Foi o que aconteceu na primeira versão desta
+   * correção — a parede mostrou "11111111111" (só o dia 1 de cada mês, um por
+   * mês), que informa menos que o defeito anterior.
+   *
+   * Regra: só escreve número de dia se houver espaço real entre dois deles
+   * (>= 4% da largura). Sem espaço, a régua mostra só as marcas de mês na
+   * linha de cima e os traços de virada embaixo — que é o que dá para ler de
+   * longe. */
   const passoMinimo = 4
-  const espacadas = dias.filter((m, i) => {
-    if (i === 0) return true
-    return m.pos - dias[i - 1].pos >= passoMinimo || m.primeiroDoMes
+  const espacadas: typeof dias = []
+  dias.forEach((m) => {
+    const ultimo = espacadas[espacadas.length - 1]
+    if (!ultimo || m.pos - ultimo.pos >= passoMinimo) espacadas.push(m)
   })
 
   return (
@@ -1852,13 +1861,30 @@ function EixoDeDatas({ de, ate }: { de: number; ate: number }) {
         ))}
       </div>
       {/* linha 2: dias do mês + separador na virada */}
-      <div className="relative w-full" style={{ height: '1.8vh', borderLeft: '1px solid #334155' }}>
-        <div className="absolute inset-x-0 bottom-0" style={{ borderTop: '1px solid #334155' }} />
+      <div className="relative w-full" style={{ height: '1.8vh', borderLeft: '1px solid #475569' }}>
+        <div className="absolute inset-x-0 bottom-0" style={{ borderTop: '1px solid #475569' }} />
+        {/* SEPARADOR DE MÊS (pedido do Glaucio, 27/11/2026): faixa de fundo
+            alternada por mês + linha vertical clara na virada. Numa janela de um
+            ano o olho não acha onde outubro termina e novembro começa sem isso. */}
+        {meses.map((m, i) => {
+          const fim = i + 1 < meses.length ? meses[i + 1].pos : 100
+          return i % 2 === 1 ? (
+            <span
+              key={`fx-${m.pos}`}
+              className="absolute top-0 bottom-0"
+              style={{
+                left: `${m.pos}%`,
+                width: `${Math.max(0, fim - m.pos)}%`,
+                backgroundColor: 'rgba(148,163,184,0.12)',
+              }}
+            />
+          ) : null
+        })}
         {viradas.map((v) => (
           <span
             key={`v-${v.pos}-${v.nome}`}
             className="absolute top-0 bottom-0"
-            style={{ left: `${v.pos}%`, width: '1px', backgroundColor: '#64748b' }}
+            style={{ left: `${v.pos}%`, width: '1px', backgroundColor: '#94a3b8' }}
           />
         ))}
         {espacadas.map((m) => (

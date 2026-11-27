@@ -34,10 +34,18 @@ routerAdd('GET', '/backend/v1/bhc-serie-refresh', (e) => {
     if (/^\d+$/.test(g)) gidPedido = parseInt(g, 10)
   } catch (errG) {}
 
-  var semanas = 13
+  /* JANELA (27/11/2026, DONA): guarda 26 semanas, não 13.
+     O motivo: cada grupo tem a SUA série de 13 semanas, e as 13 de um grupo
+     podem começar em data diferente das do outro (o 367 tem tarefas antigas, o
+     331 não). Na visão geral a TV junta pela CHAVE e corta nas 13 últimas — se
+     cada grupo já chegou truncado em 13, a união vira 15 semanas e o corte joga
+     fora dados que existem (medido: 253 → 233 criadas).
+     Guardando 26, a união cobre o período inteiro dos dois e o corte da TV nas
+     13 últimas passa a ser o único corte — que é onde ele deve estar. */
+  var semanas = 26
   try {
     var q = parseInt(String(e.request.url.query().get('semanas') || ''), 10)
-    if (!isNaN(q) && q > 0 && q <= 26) semanas = q
+    if (!isNaN(q) && q > 0 && q <= 52) semanas = q
   } catch (errS) {}
 
   /* ---------- lê tudo com filtro SIMPLES e pagina ---------- */

@@ -879,14 +879,60 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       }
     }
     /* KANBAN POR PRAZO: 6 colunas, TODAS as linhas */
+    /* RÓTULOS DE FILA (pedido do Glaucio, 27/11/2026): "não dá para entender do
+     * que se trata cada fila". O rótulo antigo dizia só o intervalo ("VENCIDA",
+     * "ATÉ 7 DIAS") e o leitor tinha de adivinhar se era prazo, idade ou
+     * status. Agora o rótulo diz O QUE É a fila e a `nota` explica em uma
+     * linha, que a TV mostra embaixo do título quando cabe.
+     *
+     * `rotulo` é o nome que a TELA lê (a tela sempre leu `rotulo`; o servidor
+     * mandava `titulo` — por isso nenhuma coluna tinha nome na parede).
+     * Mandamos os dois: `rotulo` para a tela, `titulo` por compatibilidade.
+     */
     function kanbanPrazoDe(tarefas, privada) {
       var cols = [
-        { chave: 'vencida', titulo: 'VENCIDA', tom: 'vermelho', itens: [] },
-        { chave: 'hoje', titulo: 'VENCE HOJE', tom: 'vermelho', itens: [] },
-        { chave: '7d', titulo: 'ATÉ 7 DIAS', tom: 'ambar', itens: [] },
-        { chave: '30d', titulo: 'ATÉ 30 DIAS', tom: 'neutro', itens: [] },
-        { chave: 'depois', titulo: 'DEPOIS DE 30 DIAS', tom: 'neutro', itens: [] },
-        { chave: 'sem_prazo', titulo: 'SEM PRAZO', tom: 'cinza', itens: [] },
+        {
+          chave: 'vencida',
+          titulo: 'PRAZO VENCIDO',
+          nota: 'o prazo já passou',
+          tom: 'vermelho',
+          itens: [],
+        },
+        {
+          chave: 'hoje',
+          titulo: 'VENCE HOJE',
+          nota: 'o prazo é hoje',
+          tom: 'vermelho',
+          itens: [],
+        },
+        {
+          chave: '7d',
+          titulo: 'VENCE EM ATÉ 7 DIAS',
+          nota: 'ainda dá tempo, mas aperta',
+          tom: 'ambar',
+          itens: [],
+        },
+        {
+          chave: '30d',
+          titulo: 'VENCE EM ATÉ 30 DIAS',
+          nota: 'no mês corrente',
+          tom: 'neutro',
+          itens: [],
+        },
+        {
+          chave: 'depois',
+          titulo: 'VENCE DEPOIS DE 30 DIAS',
+          nota: 'prazo distante',
+          tom: 'neutro',
+          itens: [],
+        },
+        {
+          chave: 'sem_prazo',
+          titulo: 'SEM PRAZO NO BITRIX',
+          nota: 'ninguém definiu data',
+          tom: 'cinza',
+          itens: [],
+        },
       ]
       for (var i = 0; i < tarefas.length; i++) {
         var t = tarefas[i]
@@ -906,7 +952,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
       for (var c = 0; c < cols.length; c++) {
         out.push({
           chave: cols[c].chave,
+          rotulo: cols[c].titulo,
           titulo: cols[c].titulo,
+          nota: cols[c].nota,
           tom: cols[c].tom,
           total: cols[c].itens.length,
           itens: cols[c].itens.slice(0, TETO_COLUNA),
@@ -950,24 +998,55 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
           atraso_dias: null,
         })
       }
+      /* Fila por SITUAÇÃO. O rótulo antigo "PENDENTES E ATRASADOS" juntava duas
+       * coisas diferentes numa fila só (o que está pendente no prazo E o que já
+       * atrasou), e "PENDENTES NO PRAZO OU SEM PRAZO" não dizia se era uma fila
+       * ou duas. Agora cada fila diz exatamente o que tem dentro. */
       var defs = [
-        { chave: 'nova', titulo: 'NOVA (criada hoje)', tom: 'neutro', arr: nova },
-        { chave: 'atrasado', titulo: 'PENDENTES E ATRASADOS', tom: 'vermelho', arr: atrasado },
-        { chave: 'andamento', titulo: 'EM ANDAMENTO', tom: 'azul', arr: andamento },
+        {
+          chave: 'nova',
+          rotulo: 'CRIADA HOJE',
+          nota: 'entrou na fila hoje',
+          tom: 'neutro',
+          arr: nova,
+        },
+        {
+          chave: 'atrasado',
+          rotulo: 'ATRASADA',
+          nota: 'está pendente e o prazo já passou',
+          tom: 'vermelho',
+          arr: atrasado,
+        },
+        {
+          chave: 'andamento',
+          rotulo: 'EM ANDAMENTO',
+          nota: 'alguém já está trabalhando',
+          tom: 'azul',
+          arr: andamento,
+        },
         {
           chave: 'no_prazo',
-          titulo: 'PENDENTES NO PRAZO OU SEM PRAZO',
+          rotulo: 'PENDENTE NO PRAZO',
+          nota: 'sem atraso e sem responsável agindo',
           tom: 'neutro',
           arr: noPrazo,
         },
-        { chave: 'concluida', titulo: 'CONCLUÍDA (7 dias)', tom: 'verde', arr: concluida },
+        {
+          chave: 'concluida',
+          rotulo: 'CONCLUÍDA',
+          nota: 'fechada nos últimos 7 dias',
+          tom: 'verde',
+          arr: concluida,
+        },
       ]
       var out = []
       for (var d = 0; d < defs.length; d++) {
         var df = defs[d]
         out.push({
           chave: df.chave,
-          titulo: df.titulo,
+          rotulo: df.rotulo,
+          titulo: df.rotulo,
+          nota: df.nota,
           tom: df.tom,
           total: df.arr.length,
           itens: df.arr.slice(0, TETO_COLUNA),
@@ -1008,10 +1087,38 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         itens: todos.slice(0, TETO_LISTA),
         restantes: Math.max(0, todos.length - TETO_LISTA),
         filas: [
-          { chave: 'atrasados', titulo: 'ATRASADOS', tom: 'vermelho', total: atrasados.length },
-          { chave: 'proximos', titulo: 'PRÓXIMOS A VENCER', tom: 'ambar', total: proximos.length },
-          { chave: 'no_prazo', titulo: 'NO PRAZO', tom: 'verde', total: noPrazo.length },
-          { chave: 'sem_prazo', titulo: 'SEM PRAZO', tom: 'cinza', total: semPrazo.length },
+          {
+            chave: 'atrasados',
+            rotulo: 'PRAZO VENCIDO',
+            titulo: 'PRAZO VENCIDO',
+            nota: 'o prazo já passou',
+            tom: 'vermelho',
+            total: atrasados.length,
+          },
+          {
+            chave: 'proximos',
+            rotulo: 'VENCE EM ATÉ 7 DIAS',
+            titulo: 'VENCE EM ATÉ 7 DIAS',
+            nota: 'ainda dá tempo, mas aperta',
+            tom: 'ambar',
+            total: proximos.length,
+          },
+          {
+            chave: 'no_prazo',
+            rotulo: 'VENCE DEPOIS DE 7 DIAS',
+            titulo: 'VENCE DEPOIS DE 7 DIAS',
+            nota: 'prazo folgado',
+            tom: 'verde',
+            total: noPrazo.length,
+          },
+          {
+            chave: 'sem_prazo',
+            rotulo: 'SEM PRAZO NO BITRIX',
+            titulo: 'SEM PRAZO NO BITRIX',
+            nota: 'ninguém definiu data',
+            tom: 'cinza',
+            total: semPrazo.length,
+          },
         ],
       }
     }

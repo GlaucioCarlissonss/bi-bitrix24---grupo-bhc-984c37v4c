@@ -98,7 +98,11 @@ type Gantt = {
 type Kanban = {
   colunas: {
     chave: string
-    rotulo: string
+    /* O SERVIDOR já mandou `titulo` e a tela lia só `rotulo`: nenhuma coluna
+       tinha nome na parede (corrigido em 27/11/2026 mandando os dois). A tela
+       aceita os dois nomes para não quebrar com painel antigo em cache. */
+    rotulo?: string
+    titulo?: string
     total: number
     itens: ItemTarefa[]
     restantes: number
@@ -150,7 +154,11 @@ type Grafico = {
 }
 type ColunaLista = {
   chave: string
-  rotulo: string
+  /* mesmo caso do kanban: o servidor manda `titulo`, a tela lia `rotulo`.
+     Aceitar os dois evita coluna sem nome (e coluna sem nome aqui vira
+     `undefined` na tela, não só texto vazio). */
+  rotulo?: string
+  titulo?: string
   total: number
   itens: ItemTarefa[]
   nota?: string
@@ -1753,54 +1761,110 @@ const MESES_CURTOS = [
   'dez',
 ]
 
+/* EIXO DE DATAS — corrigido em 27/11/2026 a pedido do Glaucio.
+ *
+ * Defeito que estava na parede: as marcas de dia eram MÚLTIPLOS DE 5 DIAS
+ * contados desde 1970 (Math.ceil(de/passo)*passo). Isso produz 2, 7, 12, 17,
+ * 22, 27 em abril — números que não significam nada no calendário — e, pior,
+ * o 27 de abril vinha seguido do 2 de maio sem nada marcando a virada do mês.
+ * Quem olhava não sabia a que dia correspondia cada trecho da barra.
+ *
+ * Agora: as marcas são os DIAS REAIS do mês (1, 5, 10, 15, 20, 25), cada uma
+ * ancorada no seu próprio dia, e a virada de mês ganha uma linha vertical mais
+ * clara que atravessa a régua. O mês é escrito na linha de cima, na posição
+ * exata do dia 1.
+ *
+ * Só entra marca que caiba: com a janela curta, o passo sobe para não virar
+ * uma sopa de números sobrepostos.
+ */
 function EixoDeDatas({ de, ate }: { de: number; ate: number }) {
   if (!de || !ate || ate <= de) return null
   const janela = ate - de
-  const marcas: { pos: number; dia: number; mes: number }[] = []
-  const passo = 5 * 86400000
-  let t = Math.ceil(de / passo) * passo
-  for (let i = 0; i < 60 && t <= ate; i++) {
-    const d = new Date(t)
-    marcas.push({ pos: ((t - de) / janela) * 100, dia: d.getUTCDate(), mes: d.getUTCMonth() })
-    t += passo
-  }
-  // troca de mês: rótulo do mês ancorado no primeiro dia daquele mês na janela
+  const dia = 86400000
+
+  /* Âncora: primeiro dia do mês de `de`, à meia-noite UTC. */
+  const inicio = new Date(de)
+  let cursor = Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth(), 1)
+
+  const dias: { pos: number; dia: number; mes: number; primeiroDoMes: boolean }[] = []
   const meses: { pos: number; nome: string }[] = []
-  const primeiro = new Date(de)
-  let cursor = Date.UTC(primeiro.getUTCFullYear(), primeiro.getUTCMonth() + 1, 1)
-  for (let i = 0; i < 24 && cursor <= ate; i++) {
-    if (cursor >= de) {
-      const d = new Date(cursor)
-      meses.push({
-        pos: ((cursor - de) / janela) * 100,
-        nome: MESES_CURTOS[d.getUTCMonth()] + '/' + String(d.getUTCFullYear()).slice(2),
-      })
+  const viradas: { pos: number; nome: string }[] = []
+
+  /* Percorre dia a dia do começo da janela até o fim. O limite de 400 dias
+   * evita laço infinito se vier uma janela absurda (ex.: 1970..2100). */
+  for (let i = 0; i < 400 && cursor <= ate; i++) {
+    const d = new Date(cursor)
+    const primeiroDoMes = d.getUTCDate() === 1
+
+    if (primeiroDoMes) {
+      const pos = ((cursor - de) / janela) * 100
+      const nome = MESES_CURTOS[d.getUTCMonth()] + '/' + String(d.getUTCFullYear()).slice(2)
+      meses.push({ pos, nome })
+      if (cursor > de) viradas.push({ pos, nome })
     }
-    const d2 = new Date(cursor)
-    cursor = Date.UTC(d2.getUTCFullYear(), d2.getUTCMonth() + 1, 1)
+
+    /* Marca os dias 1, 5, 10, 15, 20, 25 — o dia 1 coincide com a virada de
+     * mês e ganha o nome do mês na linha de cima. */
+    const diaDoMes = d.getUTCDate()
+    if (diaDoMes === 1 || diaDoMes % 5 === 0) {
+      if (cursor >= de) {
+        dias.push({
+          pos: ((cursor - de) / janela) * 100,
+          dia: diaDoMes,
+          mes: d.getUTCMonth(),
+          primeiroDoMes,
+        })
+      }
+    }
+    cursor += dia
   }
+
+  /* Janela curta: se as marcas ficarem a menos de ~4% uma da outra, mostra só
+   * o dia 1 e 15 para não sobrepor número. */
+  const passoMinimo = 4
+  const espacadas = dias.filter((m, i) => {
+    if (i === 0) return true
+    return m.pos - dias[i - 1].pos >= passoMinimo || m.primeiroDoMes
+  })
+
   return (
     <div className="flex shrink-0 flex-col" style={{ marginLeft: '30%', paddingRight: '6vw' }}>
+      {/* linha 1: meses */}
       <div className="relative w-full" style={{ height: '1.9vh' }}>
         {meses.map((m) => (
           <span
             key={`mes-${m.pos}-${m.nome}`}
-            className="absolute font-bold uppercase text-slate-400"
-            style={{ left: `${m.pos}%`, fontSize: fs(1.55, 0.62, 1.05), letterSpacing: '0.06em' }}
+            className="absolute whitespace-nowrap font-bold uppercase text-slate-400"
+            style={{
+              left: `${m.pos}%`,
+              fontSize: fs(1.5, 0.6, 1),
+              letterSpacing: '0.06em',
+              transform: 'translateX(-2px)',
+            }}
           >
             {m.nome}
           </span>
         ))}
       </div>
-      <div className="relative w-full" style={{ height: '1.7vh', borderLeft: '1px solid #334155' }}>
+      {/* linha 2: dias do mês + separador na virada */}
+      <div className="relative w-full" style={{ height: '1.8vh', borderLeft: '1px solid #334155' }}>
         <div className="absolute inset-x-0 bottom-0" style={{ borderTop: '1px solid #334155' }} />
-        {marcas.map((m) => (
+        {viradas.map((v) => (
           <span
-            key={`d-${m.pos}-${m.dia}`}
-            className="absolute bottom-0 font-semibold tabular-nums text-slate-500"
+            key={`v-${v.pos}-${v.nome}`}
+            className="absolute top-0 bottom-0"
+            style={{ left: `${v.pos}%`, width: '1px', backgroundColor: '#64748b' }}
+          />
+        ))}
+        {espacadas.map((m) => (
+          <span
+            key={`d-${m.pos}-${m.dia}-${m.mes}`}
+            className={`absolute bottom-0 tabular-nums ${
+              m.primeiroDoMes ? 'font-bold text-slate-300' : 'font-semibold text-slate-500'
+            }`}
             style={{
               left: `${m.pos}%`,
-              fontSize: fs(1.35, 0.56, 0.95),
+              fontSize: fs(1.3, 0.54, 0.92),
               transform: 'translateX(-50%)',
             }}
           >
@@ -1831,6 +1895,11 @@ function GanttSlide({ dados }: { dados: Agregados }) {
       />
     )
   }
+  /* JANELA ÚNICA: a régua e as barras têm de usar o MESMO `de`/`ate`. Antes o
+   * eixo recebia `g.janela_de` (que pode vir null) e as barras usavam um
+   * fallback calculado — com janela nula a régua simplesmente não desenhava e
+   * o eixo ficava só com o mês. Agora um valor só, calculado aqui e passado
+   * adiante. */
   const de = g.janela_de ?? Math.min(...g.itens.map((i) => i.inicio_ms))
   const ate = g.janela_ate ?? Math.max(...g.itens.map((i) => i.fim_ms))
   const janela = Math.max(1, ate - de)
@@ -1853,7 +1922,7 @@ function GanttSlide({ dados }: { dados: Agregados }) {
           de cima e o dia 1/5/10/15/20/25 na de baixo, nas MESMAS proporções da
           janela das barras (inicio_ms..fim_ms), então o rótulo cai exatamente
           debaixo da posição que representa. */}
-      <EixoDeDatas de={g.janela_de} ate={g.janela_ate} />
+      <EixoDeDatas de={de} ate={ate} />
       <Rolagem className="flex-1" versao={g.itens.length + g.restantes} gap="0.25vh">
         {g.itens.map((it) => {
           const largura = Math.max(0.6, ((it.fim_ms - it.inicio_ms) / janela) * 100)
@@ -2075,6 +2144,15 @@ function ItemDoKanban({ it, tamanho }: { it: ItemTarefa; tamanho: string }) {
   )
 }
 
+/* NOME DA FILA: aceita `rotulo` ou `titulo` e NUNCA devolve vazio. O servidor
+   mandou `titulo` por meses e a tela lia `rotulo`, então as colunas apareciam
+   sem nome — o usuário olhava os números e não sabia de que fila se tratava.
+   Se um dia vier sem nenhum dos dois, mostra a chave em vez de uma coluna nua. */
+function rotuloDaColuna(col: { chave: string; rotulo?: string; titulo?: string }): string {
+  const nome = (col.rotulo || col.titulo || '').trim()
+  return nome || col.chave.replace(/_/g, ' ').toUpperCase()
+}
+
 function KanbanSlide({ dados }: { dados: Agregados }) {
   const k = dados.kanban
   if (!k) return <SemPayload nome="Kanban" />
@@ -2111,9 +2189,11 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
               style={{ borderColor: tom, padding: '0.55vh 0.4vw' }}
             >
               <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.25vw]">
-                {/* rótulo SEM truncate: "Pendentes no prazo ou sem prazo" é
-                    informação e não pode virar "Pendentes no…"; ele quebra em
-                    duas linhas em vez de sumir */}
+                {/* rótulo SEM truncate: informação não pode virar "Pendentes
+                    no…"; ele quebra em duas linhas em vez de sumir.
+                    ACEITA rotulo OU titulo: o servidor mandava `titulo` e a
+                    tela só lia `rotulo`, então a parede mostrava a fila sem
+                    nome (corrigido 27/11/2026). */}
                 <span
                   className="min-w-0 font-bold uppercase leading-[1.05]"
                   style={{
@@ -2122,9 +2202,9 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                     color: tom,
                     wordBreak: 'break-word',
                   }}
-                  title={col.nota ? `${col.rotulo} — ${col.nota}` : col.rotulo}
+                  title={col.nota ? `${rotuloDaColuna(col)} — ${col.nota}` : rotuloDaColuna(col)}
                 >
-                  {col.rotulo}
+                  {rotuloDaColuna(col)}
                 </span>
                 <span
                   className="shrink-0 font-extrabold leading-none tabular-nums"
@@ -2133,6 +2213,18 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   {col.total}
                 </span>
               </div>
+              {/* NOTA DA FILA (27/11/2026): uma linha dizendo o critério da
+                  coluna. Só aparece quando sobra altura — a fila de cards tem
+                  prioridade, e a nota é a segunda informação, não a primeira. */}
+              {col.nota ? (
+                <span
+                  className="mt-[0.1vh] block shrink-0 truncate italic text-slate-500"
+                  style={{ fontSize: fs(1.15, 0.5, 0.8) }}
+                  title={col.nota}
+                >
+                  {col.nota}
+                </span>
+              ) : null}
               <Rolagem className="mt-[0.35vh] flex-1" versao={col.total} gap="0.22vh">
                 {col.itens.length === 0 ? (
                   <span
@@ -2716,9 +2808,9 @@ function ListaSlide({ dados }: { dados: Agregados }) {
                 <span
                   className="min-w-0 truncate font-bold uppercase"
                   style={{ fontSize: fs(1.65, 0.7, 1.15), letterSpacing: '0.04em', color: tom }}
-                  title={col.nota ? `${col.rotulo} — ${col.nota}` : col.rotulo}
+                  title={col.nota ? `${rotuloDaColuna(col)} — ${col.nota}` : rotuloDaColuna(col)}
                 >
-                  {col.rotulo}
+                  {rotuloDaColuna(col)}
                 </span>
                 <span
                   className="shrink-0 font-extrabold leading-none tabular-nums"

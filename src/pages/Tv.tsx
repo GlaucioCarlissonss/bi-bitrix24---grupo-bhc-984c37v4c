@@ -165,6 +165,11 @@ type ColunaLista = {
 }
 type Lista = {
   itens: ItemTarefa[]
+  /* O servidor chama de `filas`; a tela lia `colunas`. Com o nome errado, a
+     lista de escada caía no fallback de uma coluna só ("Todas") e a parede
+     perdia as 4 filas — o mesmo tipo de chave torta do kanban (27/11/2026).
+     Aceita os dois nomes. */
+  filas?: ColunaLista[]
   colunas?: ColunaLista[]
   total: number
   restantes: number
@@ -2773,9 +2778,10 @@ function ListaSlide({ dados }: { dados: Agregados }) {
       />
     )
   }
+  const filasRecebidas = l.filas && l.filas.length ? l.filas : l.colunas
   const colunas: ColunaLista[] =
-    l.colunas && l.colunas.length
-      ? l.colunas.filter((c) => c.total > 0)
+    filasRecebidas && filasRecebidas.length
+      ? filasRecebidas.filter((c) => c.total > 0)
       : [{ chave: 'todas', rotulo: 'Todas', total: l.total, itens: l.itens }]
   const tomDe = (chave: string) =>
     chave === 'atrasados'

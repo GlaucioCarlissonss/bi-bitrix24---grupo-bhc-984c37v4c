@@ -1337,15 +1337,22 @@ function BarrasSemanais({
         {semanas.map((s, i) => {
           const xC = i * larguraCol + larguraCol * 0.14 + larguraBarra / 2
           const xF = xC + larguraBarra + larguraCol * 0.04
+          /* PISO DE 9 (26/11/2026, DONA): com barra de 1 unidade a base do
+             número caía quase no eixo e o texto encostava na linha do zero,
+             ficando ilegível na parede. O número agora nunca desce de 9% da
+             altura — continua colado no topo da barra quando ela é alta e
+             sobe o mínimo necessário quando é rasa. */
+          const PISO = 9
           return (
             <span key={`n-${s.chave || s.semana}`} className="pointer-events-none absolute inset-0">
               <span
                 className="absolute font-bold tabular-nums text-sky-300"
                 style={{
                   left: `${xC}%`,
-                  bottom: `${alturaPct(s.criadas)}%`,
-                  transform: 'translate(-50%, -0.4vh)',
-                  fontSize: fs(1.25, 0.52, 0.9),
+                  bottom: `${Math.max(alturaPct(s.criadas), PISO)}%`,
+                  transform: 'translate(-50%, -0.5vh)',
+                  fontSize: fs(1.35, 0.56, 0.95),
+                  textShadow: '0 0 4px #020617, 0 0 4px #020617',
                 }}
               >
                 {s.criadas}
@@ -1354,9 +1361,10 @@ function BarrasSemanais({
                 className="absolute font-bold tabular-nums text-emerald-300"
                 style={{
                   left: `${xF}%`,
-                  bottom: `${alturaPct(s.fechadas)}%`,
-                  transform: 'translate(-50%, -0.4vh)',
-                  fontSize: fs(1.25, 0.52, 0.9),
+                  bottom: `${Math.max(alturaPct(s.fechadas), PISO)}%`,
+                  transform: 'translate(-50%, -0.5vh)',
+                  fontSize: fs(1.35, 0.56, 0.95),
+                  textShadow: '0 0 4px #020617, 0 0 4px #020617',
                 }}
               >
                 {s.fechadas}
@@ -1404,7 +1412,14 @@ function BarrasSemanais({
           <span style={{ width: '1.6vw', borderTop: '2px dashed #6ee7b7' }} />
           média móvel de resolvidas
         </span>
-        <span className="text-slate-600">{total} tarefas no total · 3 meses</span>
+        {/* RÓTULO CORRIGIDO (26/11/2026, DONA): aqui dizia "155 tarefas no
+            total · 3 meses", mas `total` é o número de tarefas ABERTAS — o
+            Glaucio leu como se o projeto tivesse 155 tarefas em três meses.
+            O total do projeto é outro (1.691 nos dois grupos do painel) e o
+            que ele quer ver é a fila aberta e o tamanho do período. */}
+        <span className="text-slate-600">
+          3 meses · {n} semanas · fila aberta hoje: {abertas === null ? '—' : abertas}
+        </span>
       </div>
     </div>
   )

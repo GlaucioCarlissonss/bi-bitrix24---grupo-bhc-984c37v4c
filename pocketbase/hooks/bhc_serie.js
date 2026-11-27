@@ -118,45 +118,67 @@ routerAdd('GET', '/backend/v1/bhc-serie-refresh', (e) => {
     })
   }
 
+  /* LEITURA ÚNICA (27/11/2026, DONA): a versão anterior relia a base INTEIRA
+     dentro do laço de grupos — 2 varreduras × 61 grupos = 122 leituras de
+     7.009 registros. Medido: 1,76 s para UM grupo, o que fazia a chamada sem
+     `grupo` estourar o tempo e deixar metade dos projetos sem série.
+     Agora lê-se uma vez e acumula num mapa por grupo. Custo total constante. */
+  var abertas = []
+  try {
+    abertas = lerTodas('aberta = true && removida != true')
+  } catch (errA) {
+    abertas = []
+  }
+  var fechadas = []
+  try {
+    fechadas = lerTodas('aberta = false')
+  } catch (errF) {
+    fechadas = []
+  }
+  var todas = abertas.concat(fechadas)
+
+  /* acumula por grupo numa passada só */
+  var porGrupo = {}
+  function bucketDe(g) {
+    if (!porGrupo[g]) porGrupo[g] = { mapa: {}, total: 0 }
+    return porGrupo[g]
+  }
+  for (var i = 0; i < todas.length; i++) {
+    var r = todas[i]
+    var gI = r.getInt('projeto_group_id')
+    if (!(gI > 0)) continue
+    /* só interessa grupo pedido, quando veio um */
+    if (gidPedido !== null && gI !== gidPedido) continue
+    var bk = bucketDe(gI)
+    bk.total++
+    var dc = diaTexto(r.getString('criada_em'))
+    var kc = chaveSemana(dc)
+    if (kc) {
+      if (!bk.mapa[kc]) bk.mapa[kc] = { chave: kc, criadas: 0, fechadas: 0, dia: dc }
+      bk.mapa[kc].criadas++
+      if (dc < bk.mapa[kc].dia) bk.mapa[kc].dia = dc
+    }
+    var df = diaTexto(r.getString('fechada_em'))
+    var kf = chaveSemana(df)
+    if (kf) {
+      if (!bk.mapa[kf]) bk.mapa[kf] = { chave: kf, criadas: 0, fechadas: 0, dia: df }
+      bk.mapa[kf].fechadas++
+      if (df < bk.mapa[kf].dia) bk.mapa[kf].dia = df
+    }
+  }
+  /* a lista de grupos passa a ser a dos que têm dado — mais confiável que
+     derivar de uma leitura extra só para descobrir os ids */
+  if (gidPedido === null) {
+    grupos = Object.keys(porGrupo).map(function (k) {
+      return parseInt(k, 10)
+    })
+  }
+
   for (var gi = 0; gi < grupos.length; gi++) {
     var gid = grupos[gi]
-    var mapa = {}
-    var totalProj = 0
-
-    var abertas = []
-    try {
-      abertas = lerTodas('aberta = true && removida != true')
-    } catch (errA) {
-      abertas = []
-    }
-    var fechadas = []
-    try {
-      fechadas = lerTodas('aberta = false')
-    } catch (errF) {
-      fechadas = []
-    }
-
-    /* criadas: abertas + fechadas (a data de criação existe nos dois) */
-    var todas = abertas.concat(fechadas)
-    for (var i = 0; i < todas.length; i++) {
-      var r = todas[i]
-      if (r.getInt('projeto_group_id') !== gid) continue
-      totalProj++
-      var dc = diaTexto(r.getString('criada_em'))
-      var kc = chaveSemana(dc)
-      if (kc) {
-        if (!mapa[kc]) mapa[kc] = { chave: kc, criadas: 0, fechadas: 0, dia: dc }
-        mapa[kc].criadas++
-        if (dc < mapa[kc].dia) mapa[kc].dia = dc
-      }
-      var df = diaTexto(r.getString('fechada_em'))
-      var kf = chaveSemana(df)
-      if (kf) {
-        if (!mapa[kf]) mapa[kf] = { chave: kf, criadas: 0, fechadas: 0, dia: df }
-        mapa[kf].fechadas++
-        if (df < mapa[kf].dia) mapa[kf].dia = df
-      }
-    }
+    var bucket = porGrupo[String(gid)] || { mapa: {}, total: 0 }
+    var mapa = bucket.mapa
+    var totalProj = bucket.total
 
     try {
       $app

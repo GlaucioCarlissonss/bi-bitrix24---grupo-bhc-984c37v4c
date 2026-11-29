@@ -72,7 +72,7 @@ routerAdd('POST', '/backend/v1/bhc-limpar-teste', (e) => {
        id alto. */
     var todos = $app.findRecordsByFilter(
       'bhc_tarefas',
-      'id_bitrix >= {:a} && id_bitrix <= {:b} && titulo ~ "[auditoria dona]"',
+      'id_bitrix >= {:a} && id_bitrix <= {:b} && (titulo ~ "[auditoria dona]" || titulo ~ "[teste dona]")',
       '',
       500,
       0,

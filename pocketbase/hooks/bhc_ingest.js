@@ -318,7 +318,15 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       var ct = inteiro(campo(b, ['comentarios_total', 'COMMENTS_COUNT', 'commentsCount']))
 
       var statusV = st === null ? 0 : st
-      var aberta = statusV !== 5
+      /* REGRA DE ABERTA CORRIGIDA (29/11/2026, DONA).
+         Era `statusV !== 5`, e isso só fechava o status 5. Medido no 331:
+         12 tarefas com status 3 (deferida/suprimida) ou 4 (concluída) ficavam
+         marcadas como ABERTAS no BI e nunca saíam do painel, enquanto o Bitrix
+         já as contava fora. A TV mostrava 153 abertas com 141 no Bitrix.
+         Os valores do Bitrix (task.status): 1 novo, 2 em andamento (ACEITO),
+         3 feita-deferida, 4 suprimida, 5 concluída, 6 adiada.
+         ABERTA = 1, 2 ou 6. FECHADA = 3, 4 ou 5. */
+      var aberta = !(statusV === 3 || statusV === 4 || statusV === 5)
       var aging = cr !== null ? hojeDia - diaLocal(cr) : null
       var faixa = ''
       if (aberta) {

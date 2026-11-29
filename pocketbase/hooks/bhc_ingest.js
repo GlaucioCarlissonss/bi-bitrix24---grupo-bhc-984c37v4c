@@ -546,6 +546,27 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
         nome: '',
       }
     }
+    /* NOMES DE PROJETO JÁ CONHECIDOS (29/11/2026, DONA)
+       Defeito que este bloco conserta: o "fechar" fazia
+         var nomeR = Ag.nome || 'Projeto ' + gidR
+       e logo abaixo, sempre que Ag.nome vinha vazio, gravava 'Projeto 24'.
+       Como o sync completo manda nome só para os grupos que ele conhece, o
+       nome REAL já gravado era SOBRESCREVTO por um genérico a cada carga — o
+       painel perdia nome que já tinha. Agora o banco é a segunda fonte: o nome
+       existente é preservado, e só é trocado por um nome de verdade. */
+    var nomesProjetosBase = {}
+    try {
+      var projsBase = $app.findRecordsByFilter('bhc_projetos', 'group_id > 0', '', 300, 0)
+      for (var ipb = 0; ipb < projsBase.length; ipb++) {
+        var gidB = projsBase[ipb].getInt('group_id')
+        var nomeBase = projsBase[ipb].getString('nome')
+        // só guarda nome que não seja o genérico 'Projeto N'
+        if (gidB && nomeBase && nomeBase !== 'Projeto ' + gidB) nomesProjetosBase[gidB] = nomeBase
+      }
+    } catch (errPB) {
+      $app.logger().warn('bhc fechar: nomes base', 'erro', String(errPB))
+    }
+
     var porGrupo = {}
     var geral = novo()
     for (var it = 0; it < todas.length; it++) {
@@ -613,7 +634,8 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       // grupo 0 não vira projeto no cadastro: "Sem projeto" é recorte de painel
       if (gidR === 0) continue
       var Ag = porGrupo[chavesG[ipr]]
-      var nomeR = Ag.nome || 'Projeto ' + gidR
+      // prioridade: nome vindo na carga > nome real já no banco > genérico
+      var nomeR = Ag.nome || nomesProjetosBase[gidR] || 'Projeto ' + gidR
       try {
         var ach = $app.findRecordsByFilter('bhc_projetos', 'group_id = {:g}', '', 1, 0, { g: gidR })
         var reg
@@ -624,7 +646,8 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           reg.set('group_id', gidR)
           reg.set('ativo', true)
         }
-        if (Ag.nome) reg.set('nome', nomeR)
+        // grava o nome resolvido; nunca rebaixa um nome real para o genérico
+        if (Ag.nome || nomesProjetosBase[gidR] || !reg.getString('nome')) reg.set('nome', nomeR)
         reg.set('tarefas_total', Ag.total)
         reg.set('abertas', Ag.abertas)
         reg.set('ultima_sync', sqlDat(agora))

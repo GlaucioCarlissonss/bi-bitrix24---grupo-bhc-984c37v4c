@@ -230,7 +230,15 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       var td = tdr !== null ? !!tdr : ds.length > 0
       var ct = inteiro(campo(b, ['comentarios_total', 'COMMENTS_COUNT']))
       if (ct === null) ct = 0
-      var ab = st !== 5
+      /* MESMA REGRA DO bhc_ingest.js (29/11/2026, DONA).
+         Aqui estava `var ab = st !== 5`, a versão original: o status 4 (com
+         data de fechamento) continuava aberto. Corrigir só a ingestão deixava
+         esta rota pronta para DESFAZER a correção na próxima importação pela
+         tela — as duas precisam usar a mesma definição, senão a parede oscila
+         conforme o caminho por onde o dado entrou.
+         FECHADA = tem CLOSED_DATE, ou status 5/7. ABERTA = o resto. */
+      var fc = inteiro(campo(b, ['fechada_em', 'CLOSED_DATE', 'closedDate'])) !== null
+      var ab = !(fc || st === 5 || st === 7)
       var ag = cr !== null ? hojeDia - diaLocal(cr) : null
       var fx = ''
       if (ab) {

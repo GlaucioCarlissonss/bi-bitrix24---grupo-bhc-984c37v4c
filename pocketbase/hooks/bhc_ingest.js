@@ -318,15 +318,25 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
       var ct = inteiro(campo(b, ['comentarios_total', 'COMMENTS_COUNT', 'commentsCount']))
 
       var statusV = st === null ? 0 : st
-      /* REGRA DE ABERTA CORRIGIDA (29/11/2026, DONA).
-         Era `statusV !== 5`, e isso só fechava o status 5. Medido no 331:
-         12 tarefas com status 3 (deferida/suprimida) ou 4 (concluída) ficavam
-         marcadas como ABERTAS no BI e nunca saíam do painel, enquanto o Bitrix
-         já as contava fora. A TV mostrava 153 abertas com 141 no Bitrix.
-         Os valores do Bitrix (task.status): 1 novo, 2 em andamento (ACEITO),
-         3 feita-deferida, 4 suprimida, 5 concluída, 6 adiada.
-         ABERTA = 1, 2 ou 6. FECHADA = 3, 4 ou 5. */
-      var aberta = !(statusV === 3 || statusV === 4 || statusV === 5)
+      /* REGRA DE ABERTA — POR DATA DE FECHAMENTO (29/11/2026, DONA, 3ª versão)
+         ---------------------------------------------------------------------
+         HISTÓRICO DESTA LINHA, porque ela já errou duas vezes:
+         1) `statusV !== 5`  -> só o 5 fechava. O status 4 (que TEM data de
+            fechamento) ficava aberto para sempre. 1 tarefa no 331.
+         2) `!(3 || 4 || 5)` -> fechava também o status 3, e o status 3 NÃO
+            significa "deferida": no Bitrix ele é **Em andamento** (o próprio
+            dicionário ROTULO deste arquivo diz `3: 'Em andamento'`). Fechou
+            por engano 212 tarefas em execução no portal, 11 no 331 — a parede
+            caiu de 152 para 141 abertas.
+         3) ESTA: a fonte de verdade não é o status, é **ter data de
+            fechamento**. Medido no 331: 350 tarefas com status 5 têm
+            CLOSED_DATE (100%), e status 3 quase nunca tem (0 de 11).
+            FECHADA = tem CLOSED_DATE, ou status 5/7 (concluída/cancelada).
+            ABERTA  = todo o resto: 1 novo, 2 em andamento, 3 em execução,
+                      4 aguardando aceite, 6 adiada.
+         `REAL_STATUS` não ajuda: é o mesmo valor de `status`, só muda o filtro. */
+      var fechada = fe !== null || statusV === 5 || statusV === 7
+      var aberta = !fechada
       var aging = cr !== null ? hojeDia - diaLocal(cr) : null
       var faixa = ''
       if (aberta) {

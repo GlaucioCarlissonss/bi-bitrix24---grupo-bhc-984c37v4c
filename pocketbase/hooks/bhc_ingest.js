@@ -184,7 +184,63 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
   // =====================================================================
   if (modo === 'lote') {
     var brutasL = corpo.tarefas || corpo.tasks || corpo.items
+    /* LOTE SÓ DE PROJETOS (29/11/2026, DONA)
+       Antes, lote sem tarefa era recusado com 400 "Nenhuma tarefa no lote".
+       Isso criava um buraco real: os NOMES dos projetos vivem no campo
+       `projetos`, que só é lido no modo "lote" — e o sync só descobria o nome
+       de um projeto quando tinha tarefa dele no mesmo lote. Projeto sem tarefa
+       no lote ficava com o genérico "Projeto N" para sempre. E como o modo
+       "fechar" ignora `projetos` do corpo (usa o nome que está nas tarefas),
+       não havia outro caminho para gravar o nome.
+       Agora um lote com `projetos` e sem tarefas é aceito: grava só o cadastro
+       de projeto. Zero risco — não toca em tarefa, não recalcula indicador. */
     if (!Array.isArray(brutasL) || !brutasL.length) {
+      var projsSo = corpo.projetos
+      if (Array.isArray(projsSo) && projsSo.length) {
+        var gravados = 0
+        var semNome = 0
+        for (var ip = 0; ip < projsSo.length; ip++) {
+          var gidS = inteiro(projsSo[ip].group_id || projsSo[ip].GROUP_ID)
+          var nomeS = limpar(projsSo[ip].nome || projsSo[ip].NAME)
+          if (gidS === null || gidS === 0) continue
+          if (!nomeS) {
+            semNome++
+            continue
+          }
+          try {
+            var achS = $app.findRecordsByFilter('bhc_projetos', 'group_id = {:g}', '', 1, 0, {
+              g: gidS,
+            })
+            var regS
+            if (achS.length) {
+              regS = achS[0]
+            } else {
+              regS = new Record($app.findCollectionByNameOrId('bhc_projetos'))
+              regS.set('group_id', gidS)
+              regS.set('ativo', true)
+              regS.set('tarefas_total', 0)
+              regS.set('abertas', 0)
+            }
+            regS.set('nome', nomeS)
+            $app.save(regS)
+            gravados++
+          } catch (errP) {
+            $app.logger().warn('bhc lote: projeto', 'grupo', gidS, 'erro', String(errP))
+          }
+        }
+        return e.json(200, {
+          ok: true,
+          modo: 'lote-projetos',
+          mensagem:
+            'Cadastro de projetos atualizado: ' +
+            gravados +
+            ' gravado(s)' +
+            (semNome ? ', ' + semNome + ' sem nome' : '') +
+            '.',
+          projetos: gravados,
+          tarefas: 0,
+        })
+      }
       return e.json(400, { ok: false, mensagem: 'Nenhuma tarefa no lote (campo "tarefas").' })
     }
     // TETO INTERNO (26/11/2026) — a razão do 500 no botão Atualizar.

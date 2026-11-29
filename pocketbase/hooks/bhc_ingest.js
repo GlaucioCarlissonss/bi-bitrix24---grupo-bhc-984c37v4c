@@ -558,7 +558,14 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
         A.total++
         if (t.aberta) {
           A.abertas++
-          if (t.status === 2 || t.status === 3 || t.status === 4) A.wip++
+          /* WIP DE VERDADE (29/11/2026, DONA)
+           Antes contava status 2, 3 e 4 — mas com a regra de aberta atual
+           (aberta = sem data de fechamento e status != 5/7) esse conjunto é
+           praticamente o próprio "abertas". Resultado medido no 331:
+           wip=152 e abertas=152, idênticos, então o indicador nunca mediu
+           progresso, só repetiu a fila. WIP é o que está em execução:
+           **status 3 (Em andamento)**. Status 2 é fila, 4 é aguardando. */
+          if (t.status === 3) A.wip++
           if (t.prazo === null) A.sp++
           // faixa pela IDADE, não pela gravada: a gravada envelhece entre coletas
           var idade = t.criada !== null ? hojeDia - diaLocal(t.criada) : t.aging || 0

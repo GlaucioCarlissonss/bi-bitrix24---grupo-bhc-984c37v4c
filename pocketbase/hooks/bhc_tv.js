@@ -714,8 +714,20 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         } else {
           filtroGrupos = ' && projeto_group_id = ' + gidFiltro
         }
-        base = contar('aberta = false && prazo != ""' + filtroGrupos)
-        ok = contar('aberta = false && prazo != "" && aderente_prazo = true' + filtroGrupos)
+        /* ADERÊNCIA — DIVISOR CORRIGIDO (29/11/2026, DONA)
+           Antes: base = toda tarefa fechada que TEM prazo. O problema é que
+           "fechada" inclui tarefa sem data de fechamento (status 5 herdado do
+           Bitrix, linha de teste, importação antiga): sem data não existe como
+           provar que foi pontual, então ela entra só no divisor e derruba o
+           percentual para sempre. Eram 122 linhas assim — inflavam a base de
+           697 para 819 e a aderência caía de 67% para 66,2%.
+           Agora: só entra no divisor quem tem prazo E data de fechamento, que
+           é a única forma de julgar pontualidade. */
+        base = contar('aberta = false && prazo != "" && fechada_em != ""' + filtroGrupos)
+        ok = contar(
+          'aberta = false && prazo != "" && fechada_em != "" && aderente_prazo = true' +
+            filtroGrupos,
+        )
       } catch (errAd) {
         $app.logger().warn('bhc tv: aderencia falhou', 'erro', String(errAd))
       }

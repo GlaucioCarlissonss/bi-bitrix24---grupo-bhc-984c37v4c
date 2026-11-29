@@ -36,8 +36,16 @@ routerAdd('POST', '/backend/v1/bhc-limpar-teste', (e) => {
     corpo = {}
   }
   var pedidos = corpo.ids_bitrix
-  var faixaMin = 900001
-  var faixaMax = 900999
+  /* FAIXA CORRIGIDA (29/11/2026, DONA).
+     A trava era 900001–900999 e por isso nunca alcançou os 701 registros
+     [auditoria dona] que estão gravados entre 910.000.000 e 999.999.001:
+     a rota respondia "recusado" e a sujeira ficava. Ela continuava protegendo
+     o portal real (que está em ~100.000), só não limpava nada.
+     Nova faixa: 900.000.000 a 999.999.999. O Bitrix não emite id nessa casa
+     (o portal está em seis dígitos), então nenhuma tarefa real pode cair aqui
+     — e a trava de título abaixo dá a segunda barreira. */
+  var faixaMin = 900000000
+  var faixaMax = 999999999
 
   // recusa qualquer id fora da faixa de teste, mesmo que pedido
   var fora = []
@@ -58,9 +66,13 @@ routerAdd('POST', '/backend/v1/bhc-limpar-teste', (e) => {
 
   var alvos = []
   try {
+    /* SEGUNDA BARREIRA: além da faixa de id, exigir o título de auditoria.
+       Assim, mesmo que alguém peça a faixa inteira, só sai o que foi criado
+       como dado de teste — nunca uma tarefa real que por algum motivo tivesse
+       id alto. */
     var todos = $app.findRecordsByFilter(
       'bhc_tarefas',
-      'id_bitrix >= {:a} && id_bitrix <= {:b}',
+      'id_bitrix >= {:a} && id_bitrix <= {:b} && titulo ~ "[auditoria dona]"',
       '',
       500,
       0,

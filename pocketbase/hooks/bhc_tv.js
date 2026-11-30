@@ -518,7 +518,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
   var assinatura =
     grupos.join(',') +
-    '|v77|' +
+    '|v78|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0') +
@@ -579,7 +579,13 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     var fechadas7 = {}
     var fechadasDetalhe = {}
     try {
-      var corte7 = isoDe(agora - 7 * 86400000).replace(' ', 'T') + 'Z'
+      /* CORTE DOS 7 DIAS — FORMATO ALINHADO COM O BANCO (30/11/2026, DONA)
+         O `fechada_em` é gravado como "AAAA-MM-DD HH:MM:SS.000Z" (com espaço).
+         Aqui o corte ia para o filtro como "AAAA-MM-DDTHH:MM:SSZ" (com T): o
+         PocketBase trata os dois formatos de forma diferente na comparação e o
+         resultado era 22 fechadas onde o Bitrix tem 23 — a margem caía de um dia
+         para o outro. Usar o mesmo formato do campo elimina a ambiguidade. */
+      var corte7 = isoDe(agora - 7 * 86400000)
       var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', [
         'projeto_group_id',
         'status',

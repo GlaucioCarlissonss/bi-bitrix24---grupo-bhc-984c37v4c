@@ -9,15 +9,12 @@
 //   1. UPSERT EM BLOCO: antes era um INSERT por tarefa (983 linhas ~9 s), e o
 //      portal tem ~13.450. Agora cada statement grava até 40 linhas.
 //   2. O RETRATO DO DIA é recalculado por SQL sobre a tabela INTEIRA, não sobre
-//      o arquivo. O cálculo antigo iterava o lote — mandar arquivo parcial
-//      gravava um retrato com o número do arquivo, apagando o número bom
-//      (defeito medido em 24/11/2026).
+//      o arquivo. Mandar arquivo parcial gravava um retrato com o número do
+//      arquivo, apagando o número bom (defeito medido em 24/11/2026).
 //   3. GRUPO 0 É ACEITO: tarefa sem projeto entra como "Sem projeto", em vez de
-//      ser descartada. Eram 228 abertas invisíveis.
-//   4. Até 5.000 linhas por chamada; acima disso a mensagem manda usar
-//      /bhc-ingest com modo=lote (o caminho do N8N).
+//      ser descartada.
+//   4. Até 5.000 linhas por chamada; acima disso use /bhc-ingest com modo=lote.
 routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
-  // ---------- autorização: sessão de admin OU token de serviço ----------
   var porToken = false
   try {
     var esperado = ($secrets.get('BHC_INGEST_TOKEN') || '').trim()
@@ -35,7 +32,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
     }
   }
 
-  // ---------- utilidades ----------
   function sqlDat(ms) {
     if (ms === null || ms === undefined) return ''
     return new Date(ms).toISOString().replace('T', ' ')
@@ -66,10 +62,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       .replace(/\s+/g, ' ')
       .trim()
   }
-  // ---------- NOME DO RESPONSÁVEL (26/11/2026, tarefa da DONA) ----------
-  // Mesmo defeito do bhc_ingest.js: nome vazio virava "Sem responsável" na
-  // tela, e "Usuário <id>" era gravado como se fosse nome. Regra: nome real de
-  // bhc_responsaveis, senão "Responsável #<id>" — nunca vazio.
   function generico(v) {
     var s = String(v || '').trim()
     if (!s) return true
@@ -79,7 +71,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
     if (/^Responsável\s+#\d+$/.test(s)) return true
     return false
   }
-  // sem rest params: o runtime dos hooks não é Node
   function nomeResponsavel(rid, a, b, c) {
     var fontes = [a, b, c]
     for (var nf = 0; nf < fontes.length; nf++) {
@@ -102,7 +93,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
   function pct(parte, total) {
     return total ? Math.round((parte / total) * 1000) / 10 : 0
   }
-
   var corpo = {}
   try {
     corpo = e.requestInfo().body || {}
@@ -159,7 +149,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
     var nP = limpar(ps[ip].nome || ps[ip].NAME)
     if (gP !== null && nP) nomesP[String(gP)] = nP
   }
-
   var log = new Record($app.findCollectionByNameOrId('bhc_sync_log'))
   log.set('iniciado_em', sqlDat(agora))
   log.set('gatilho', limpar(corpo.gatilho) || 'arquivo')
@@ -220,24 +209,16 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       if (rid === null) rid = 0
       var rn = limpar(campo(b, ['responsavel_nome', 'responsibleName', 'responsavel']))
       if (rid && rn && !generico(rn) && !nomes[String(rid)]) nomes[String(rid)] = rn
-      // NOME DO RESPONSÁVEL (26/11/2026, tarefa da DONA): o mesmo defeito do
-      // bhc_ingest.js — nome vazio quando o corpo não trouxe o dicionário de
-      // usuários. Resolve por bhc_responsaveis.bitrix_id e, sem isso, escreve
-      // "Responsável #<id>". Nunca vazio, nunca "Sem responsável".
-      var rnFinal = nomeResponsavel(rid, nomes[String(rid)], rn, nomesBase[String(rid)])
+      var rnFinal = nomeResponsavel(rid, nomes[String(rid)], rn)
       var ds = limpar(campo(b, ['descricao', 'DESCRIPTION', 'description']))
       var tdr = campo(b, ['tem_descricao'])
       var td = tdr !== null ? !!tdr : ds.length > 0
       var ct = inteiro(campo(b, ['comentarios_total', 'COMMENTS_COUNT']))
       if (ct === null) ct = 0
-      /* MESMA REGRA DO bhc_ingest.js (29/11/2026, DONA).
-         Aqui estava `var ab = st !== 5`, a versão original: o status 4 (com
-         data de fechamento) continuava aberto. Corrigir só a ingestão deixava
-         esta rota pronta para DESFAZER a correção na próxima importação pela
-         tela — as duas precisam usar a mesma definição, senão a parede oscila
-         conforme o caminho por onde o dado entrou.
-         FECHADA = tem CLOSED_DATE, ou status 5/7. ABERTA = o resto. */
-      var fc = inteiro(campo(b, ['fechada_em', 'CLOSED_DATE', 'closedDate'])) !== null
+      /* FECHADA = tem CLOSED_DATE, ou status 5/7. ABERTA = o resto.
+         Mesma regra do bhc_ingest.js: as duas rotas precisam concordar, senão
+         a parede oscila conforme o caminho por onde o dado entrou. */
+      var fc = fe !== null
       var ab = !(fc || st === 5 || st === 7)
       var ag = cr !== null ? hojeDia - diaLocal(cr) : null
       var fx = ''
@@ -292,8 +273,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
     }
 
     // ---------- 2) upsert em bloco ----------
-    // 40 linhas por statement: o custo de compilar o INSERT de 27 colunas é
-    // pago uma vez para 40 linhas em vez de 40 vezes
     var BLOCO = 40
     for (var i0 = 0; i0 < norm.length; i0 += BLOCO) {
       var fim = Math.min(i0 + BLOCO, norm.length)
@@ -318,7 +297,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       $app.db().newQuery(sql).bind(binds).execute()
       out.tarefas += fim - i0
     }
-
     // ---------- 3) projetos: contadores atuais ----------
     try {
       var prs = $app
@@ -354,11 +332,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
 
     // ---------- 4) carga por responsável ----------
     try {
-      // UMA LINHA POR PESSOA, não por pessoa × projeto (26/11/2026): o mesmo
-      // responsável em duas linhas na parede é leitura errada — 1817 aparecia
-      // 9 vezes na base. O nome real já foi gravado nas tarefas acima, então
-      // MAX(responsavel_nome) traz o nome certo; o genérico é descartado no
-      // bind abaixo. -1 = consolidado (0 já é "Sem projeto" nesta base).
       $app.db().newQuery('DELETE FROM bhc_responsaveis').execute()
       var cargas = $app
         .db()
@@ -398,7 +371,7 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
       $app.logger().warn('bhc importar: carga', 'erro', String(errR))
     }
 
-    // ---------- 5) retrato do dia (SQL, sobre a tabela inteira) ----------
+    // ---------- 5) retrato do dia (SQL sobre a tabela inteira) ----------
     var diaS = sqlDat(hojeDia * 86400000 + 3 * 3600000 + 12 * 3600000)
     var sqlS =
       'INSERT INTO bhc_snapshots (id, data, projeto_group_id, projeto_nome, abertas, wip, criadas_semana, fechadas_semana, throughput, backlog_delta, lead_time_mediano, aderencia_pct, aging_0_30, aging_31_90, aging_90_mais, sem_prazo, sem_descricao_pct, concentracao_pct, maior_responsavel, paradas_30d, reabertas, created, updated) ' +
@@ -419,13 +392,19 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
             'SUM(CASE WHEN aberta = 1 AND tem_descricao = 0 THEN 1 ELSE 0 END) AS sd, ' +
             'SUM(CASE WHEN aberta = 1 AND reaberta = 1 THEN 1 ELSE 0 END) AS re, ' +
             'SUM(CASE WHEN aberta = 1 AND dias_parada > 30 THEN 1 ELSE 0 END) AS pd, ' +
-            "SUM(CASE WHEN aberta = 0 AND prazo IS NOT NULL AND prazo <> '' THEN 1 ELSE 0 END) AS cpz, " +
-            "SUM(CASE WHEN aberta = 0 AND prazo IS NOT NULL AND prazo <> '' AND aderente_prazo = 1 THEN 1 ELSE 0 END) AS adq, " +
+            /* ADERÊNCIA — MESMA CONTA DA TV (30/11/2026, DONA)
+               Base: fechadas com prazo e data + abertas com prazo já vencido.
+               Aderente: fechou até o prazo. Aberta vencida é não aderente; aberta
+               com prazo no futuro não entra, porque ainda pode dar certo.
+               As três rotas (ingestão, importação e TV) têm de concordar, senão
+               o retrato do dia grava um número e a parede mostra outro. */
+            "SUM(CASE WHEN prazo IS NOT NULL AND prazo <> '' AND (aberta = 0 AND fechada_em IS NOT NULL AND fechada_em <> '' OR aberta = 1 AND prazo < {:agora}) THEN 1 ELSE 0 END) AS cpz, " +
+            "SUM(CASE WHEN prazo IS NOT NULL AND prazo <> '' AND aberta = 0 AND fechada_em IS NOT NULL AND fechada_em <> '' AND aderente_prazo = 1 THEN 1 ELSE 0 END) AS adq, " +
             "SUM(CASE WHEN aberta = 0 AND fechada_em IS NOT NULL AND fechada_em <> '' AND fechada_em >= {:c7} THEN 1 ELSE 0 END) AS fe7, " +
             'SUM(CASE WHEN criada_em IS NOT NULL AND criada_em >= {:c7} THEN 1 ELSE 0 END) AS cr7 ' +
             'FROM bhc_tarefas WHERE (removida IS NULL OR removida = 0) GROUP BY projeto_group_id',
         )
-        .bind({ c7: sqlDat(agora - 7 * 86400000) })
+        .bind({ c7: sqlDat(agora - 7 * 86400000), agora: sqlDat(agora) })
         .all()
 
       var T = {
@@ -460,7 +439,6 @@ routerAdd('POST', '/backend/v1/bhc-importar', (e) => {
         T.fe7 += n0(L.fe7)
         T.cr7 += n0(L.cr7)
 
-        // grupo 0 grava em -1: 0 nesta tabela é o consolidado desde 0001
         var gs = gg === 0 ? -1 : gg
         var maiorQ = 0
         var maiorN = ''

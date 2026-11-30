@@ -655,7 +655,17 @@ routerAdd('POST', '/backend/v1/bhc-ingest', (e) => {
           var rid = String(t.rid)
           if (!A.pessoas[rid]) A.pessoas[rid] = { nome: t.rnome || '', abertas: 0, vencidas: 0 }
           A.pessoas[rid].abertas++
-          if (t.prazo !== null && t.prazo < agora) A.pessoas[rid].vencidas++
+          /* ADERÊNCIA — ABERTA JÁ VENCIDA CONTA NO DIVISOR (30/11/2026, DONA)
+             Defeito medido: a parede mostrava 71,7% e o Bitrix, contado por
+             fora, dá 55,7%. A diferença de 92 tarefas era uma omissão de um lado
+             só — tarefa com prazo estourado e ainda aberta não entrava em nada.
+             Ficar fora dos dois lados INFLA o percentual.
+             Regra: entra no divisor o que já teve sentença. Aberta com prazo no
+             futuro não entra, porque ainda pode ser cumprida. */
+          if (t.prazo !== null && t.prazo < agora) {
+            A.comPrazo++
+            A.pessoas[rid].vencidas++
+          }
           if (t.rnome && (!A.pessoas[rid].nome || generico(A.pessoas[rid].nome)))
             A.pessoas[rid].nome = nomeResponsavel(t.rid, t.rnome, nomesBase[String(t.rid)])
         } else if (t.fechada !== null) {

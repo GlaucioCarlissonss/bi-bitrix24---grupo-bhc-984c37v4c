@@ -714,20 +714,26 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
         } else {
           filtroGrupos = ' && projeto_group_id = ' + gidFiltro
         }
-        /* ADERÊNCIA — DIVISOR CORRIGIDO (29/11/2026, DONA)
-           Antes: base = toda tarefa fechada que TEM prazo. O problema é que
-           "fechada" inclui tarefa sem data de fechamento (status 5 herdado do
-           Bitrix, linha de teste, importação antiga): sem data não existe como
-           provar que foi pontual, então ela entra só no divisor e derruba o
-           percentual para sempre. Eram 122 linhas assim — inflavam a base de
-           697 para 819 e a aderência caía de 67% para 66,2%.
-           Agora: só entra no divisor quem tem prazo E data de fechamento, que
-           é a única forma de julgar pontualidade. */
-        base = contar('aberta = false && prazo != "" && fechada_em != ""' + filtroGrupos)
-        ok = contar(
-          'aberta = false && prazo != "" && fechada_em != "" && aderente_prazo = true' +
-            filtroGrupos,
-        )
+        /* ADERÊNCIA COM O QUE JÁ ESTÁ DECIDIDO (30/11/2026, DONA)
+           Defeito medido: o painel mostrava 71,7% enquanto o Bitrix, contado por
+           fora, dá 55,7%. A diferença de 92 tarefas é uma omissão de um lado só:
+           tarefa já VENCIDA e ainda ABERTA não entrava nem no divisor nem no
+           numerador. Ficar fora dos dois lados INFLA o percentual — é o mesmo
+           erro de quem conta só o que foi entregue.
+           Agora entram as duas populações onde a pontualidade já é conhecida:
+             fechadas com prazo e data de fechamento → aderente se fechou até o prazo
+             abertas com prazo já vencido             → não aderente, por definição
+           Fica de fora só o que ainda pode dar certo: aberta com prazo no futuro.
+           Amarrar ao campo `aderente_prazo` — que a ingestão calcula como
+           fe <= prazo e portanto é falso em toda aberta — juntaria uma regra ao
+           dado, não à consulta. Por isso o numerador é explícito. */
+        var agoraAd = new Date().toISOString().replace('T', ' ')
+        var cpz = 'aberta = false && prazo != "" && fechada_em != "" && aderente_prazo = true'
+        var avc = 'aberta = true && prazo != "" && prazo < "' + agoraAd + '"'
+        base =
+          contar('aberta = false && prazo != "" && fechada_em != ""' + filtroGrupos) +
+          contar(avc + filtroGrupos)
+        ok = contar(cpz + filtroGrupos)
       } catch (errAd) {
         $app.logger().warn('bhc tv: aderencia falhou', 'erro', String(errAd))
       }

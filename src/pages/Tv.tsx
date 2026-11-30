@@ -1895,11 +1895,30 @@ function EixoDeDatas({ de, ate }: { de: number; ate: number }) {
    * (>= 4% da largura). Sem espaço, a régua mostra só as marcas de mês na
    * linha de cima e os traços de virada embaixo — que é o que dá para ler de
    * longe. */
+  /* Duas regras, nesta ordem — e a segunda é a que importa quando os números
+   * ficariam lado a lado sem folga:
+   *  1. entre duas marcas tem de haver espaço para o número (>= 4%);
+   *  2. se DUAS marcas consecutivas caírem a menos de 2,2% uma da outra, a
+   *     primeira sai. O "11530153015301" que apareceu na parede em 27/11/2026
+   *     era exatamente isto: o dia 1 e o dia 5 de um mês com 30 dias ficam a
+   *     ~1% um do outro e os dois eram escritos, colados. */
   const passoMinimo = 4
+  const passoColado = 2.2
   const espacadas: typeof dias = []
   dias.forEach((m) => {
     const ultimo = espacadas[espacadas.length - 1]
-    if (!ultimo || m.pos - ultimo.pos >= passoMinimo) espacadas.push(m)
+    if (!ultimo) {
+      espacadas.push(m)
+      return
+    }
+    const distancia = m.pos - ultimo.pos
+    if (distancia < passoColado) return // colado no anterior: descarta
+    if (distancia >= passoMinimo) {
+      espacadas.push(m)
+      return
+    }
+    // entre 2,2% e 4%: só entra se for virada de mês (o dia 1 escrito)
+    if (m.primeiroDoMes && distancia >= passoColado) espacadas.push(m)
   })
 
   return (

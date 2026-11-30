@@ -20,7 +20,16 @@
  *    scripts/medir_tv.py: scrollHeight == innerHeight em 1920x1080, 1366x768 e
  *    2550x1036.
  */
-import { Children, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Children,
+  Component,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { useSearchParams } from 'react-router-dom'
 import pb from '@/lib/pocketbase/client'
 import { useRealtime } from '@/hooks/use-realtime'
@@ -967,6 +976,55 @@ export default function Tv() {
    pronto; aqui só se escolhe o desenho. Nada recalculado na tela: se a parede
    desenhasse a conta por si, dois slides do mesmo projeto poderiam discordar
    um do outro. */
+/* BARREIRA DE ERRO POR SLIDE (27/11/2026).
+ *
+ * Uma TV na parede não pode ficar em branco porque UM dos slides recebeu um
+ * payload com campo faltando. Era o que acontecia: o React desmonta a árvore
+ * inteira quando um componente lança durante o render, e o resultado na parede
+ * é página preta — pior que mostrar o slide anterior.
+ *
+ * Aqui cada slide é envolvido numa barreira própria. Se o template do slide
+ * quebrar, aparece um aviso legível NO LUGAR do slide e o rodízio continua.
+ *
+ * Isto não substitui a correção de um template quebrado: é a rede que impede o
+ * defeito de um de virar defeito de todos. */
+class BarreiraDoSlide extends Component<
+  { chave: string; children: ReactNode },
+  { erro: string | null }
+> {
+  state: { erro: string | null } = { erro: null }
+
+  static getDerivedStateFromError(erro: unknown) {
+    return { erro: erro instanceof Error ? erro.message : String(erro) }
+  }
+
+  componentDidUpdate(anterior: { chave: string }) {
+    /* troca de slide limpa o erro anterior: o próximo slide tem payload novo */
+    if (anterior.chave !== this.props.chave && this.state.erro !== null) {
+      this.setState({ erro: null })
+    }
+  }
+
+  render() {
+    if (this.state.erro) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[1vh] text-center">
+          <p className="font-semibold" style={{ fontSize: fs(3.2, 1.2, 2.2), color: AMBAR }}>
+            Este slide não pôde ser desenhado
+          </p>
+          <p className="text-slate-400" style={{ fontSize: fs(1.9, 0.8, 1.35) }}>
+            O dado chegou incompleto para este modelo. O rodízio continua nos outros slides.
+          </p>
+          <p className="font-mono text-slate-600" style={{ fontSize: fs(1.3, 0.55, 0.95) }}>
+            {this.state.erro.slice(0, 140)}
+          </p>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 function CorpoDoSlide({
   dados,
   blocos,
@@ -977,11 +1035,14 @@ function CorpoDoSlide({
   ehGeral: boolean
 }) {
   const t = (dados.template || 'resumo') as Template
-  if (t === 'gantt') return <GanttSlide dados={dados} />
-  if (t === 'kanban_prazo' || t === 'kanban_basico') return <KanbanSlide dados={dados} />
-  if (t === 'grafico') return <GraficoSlide dados={dados} />
-  if (t === 'lista_escada') return <ListaSlide dados={dados} />
-  return <Resumo dados={dados} blocos={blocos} ehGeral={ehGeral} />
+  const corpo = (() => {
+    if (t === 'gantt') return <GanttSlide dados={dados} />
+    if (t === 'kanban_prazo' || t === 'kanban_basico') return <KanbanSlide dados={dados} />
+    if (t === 'grafico') return <GraficoSlide dados={dados} />
+    if (t === 'lista_escada') return <ListaSlide dados={dados} />
+    return <Resumo dados={dados} blocos={blocos} ehGeral={ehGeral} />
+  })()
+  return <BarreiraDoSlide chave={`${dados.slide}-${t}`}>{corpo}</BarreiraDoSlide>
 }
 
 /* O slide de resumo: o MESMO componente desenha a visão geral e a de um
@@ -1114,7 +1175,7 @@ function Resumo({
                   <span className="text-right uppercase tracking-wider">% fila</span>
                   <span className="text-right uppercase tracking-wider">Total</span>
                 </li>
-                {dados.carga.map((c) => (
+                {(dados.carga || []).map((c) => (
                   <li
                     key={c.nome}
                     className="col-span-4 grid min-h-0 min-w-0 items-center overflow-hidden"
@@ -2208,7 +2269,7 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
         }
       />
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.45vw' }}>
-        {k.colunas.map((col) => {
+        {(k.colunas || []).map((col) => {
           /* A COR DO CABEÇALHO VEM DO SERVIDOR (tom): vermelho de "Pendentes e
              atrasados" e azul de "Em andamento" são regra de produto, não
              gosto de tela. Sem `tom` (payload antigo), cai no cinza. */
@@ -2293,7 +2354,7 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
 function GraficoSlide({ dados }: { dados: Agregados }) {
   const g = dados.grafico
   if (!g) return <SemPayload nome="Status e carga" />
-  const totalS = g.status.reduce((s, x) => s + x.total, 0) || 1
+  const totalS = (g.status || []).reduce((s, x) => s + x.total, 0) || 1
 
   const R = 60
   const C = 2 * Math.PI * R
@@ -2385,7 +2446,7 @@ function GraficoSlide({ dados }: { dados: Agregados }) {
                 </text>
               </svg>
               <ul className="flex min-h-0 min-w-0 flex-1 flex-col" style={{ gap: '0.5vh' }}>
-                {g.status.map((s, i) => (
+                {(g.status || []).map((s, i) => (
                   <li
                     key={s.rotulo}
                     className="flex min-h-0 min-w-0 flex-1 items-center overflow-hidden"

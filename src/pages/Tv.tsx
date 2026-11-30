@@ -2865,11 +2865,24 @@ function ListaSlide({ dados }: { dados: Agregados }) {
       />
     )
   }
-  const filasRecebidas = l.filas && l.filas.length ? l.filas : l.colunas
-  const colunas: ColunaLista[] =
-    filasRecebidas && filasRecebidas.length
-      ? filasRecebidas.filter((c) => c.total > 0)
-      : [{ chave: 'todas', rotulo: 'Todas', total: l.total, itens: l.itens }]
+  /* O servidor manda as FILAS em `filas` (não `colunas`), e cada fila pode vir
+   * SEM `itens` — a lista é montada por fila no payload, e uma fila vazia sai
+   * sem o campo. Callar `.map` em `undefined` derrubava o slide inteiro (era a
+   * página em branco de 27/11/2026). Todo item é normalizado aqui: `itens`
+   * sempre array. */
+  const filasRecebidas = (l.filas && l.filas.length ? l.filas : l.colunas) || []
+  const colunas: ColunaLista[] = (
+    filasRecebidas.length
+      ? filasRecebidas.map((c) => ({ ...c, itens: Array.isArray(c.itens) ? c.itens : [] }))
+      : [
+          {
+            chave: 'todas',
+            rotulo: 'Todas',
+            total: l.total,
+            itens: Array.isArray(l.itens) ? l.itens : [],
+          },
+        ]
+  ).filter((c) => c.total > 0)
   const tomDe = (chave: string) =>
     chave === 'atrasados'
       ? VERMELHO
@@ -2891,6 +2904,7 @@ function ListaSlide({ dados }: { dados: Agregados }) {
       <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
         {colunas.map((col) => {
           const tom = tomDe(col.chave)
+          const itensDaFila = Array.isArray(col.itens) ? col.itens : []
           return (
             <section
               key={col.chave}
@@ -2919,9 +2933,9 @@ function ListaSlide({ dados }: { dados: Agregados }) {
                 versao={col.total + dados.total_recorte}
                 passoPx={undefined}
               >
-                {col.itens.map((it, i) => itemLista(it, i, tom))}
+                {itensDaFila.map((it, i) => itemLista(it, i, tom))}
               </Rolagem>
-              {col.itens.length < col.total ? (
+              {itensDaFila.length < col.total ? (
                 <span
                   className="min-w-0 shrink-0 truncate font-semibold text-slate-400"
                   style={{ fontSize: fs(1.35, 0.6, 0.95) }}

@@ -1106,6 +1106,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
             nota: 'o prazo já passou',
             tom: 'vermelho',
             total: atrasados.length,
+            itens: atrasados.slice(0, TETO_LISTA),
           },
           {
             chave: 'proximos',
@@ -1114,6 +1115,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
             nota: 'ainda dá tempo, mas aperta',
             tom: 'ambar',
             total: proximos.length,
+            itens: proximos.slice(0, TETO_LISTA),
           },
           {
             chave: 'no_prazo',
@@ -1122,6 +1124,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
             nota: 'prazo folgado',
             tom: 'verde',
             total: noPrazo.length,
+            itens: noPrazo.slice(0, TETO_LISTA),
           },
           {
             chave: 'sem_prazo',
@@ -1130,6 +1133,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
             nota: 'ninguém definiu data',
             tom: 'cinza',
             total: semPrazo.length,
+            itens: semPrazo.slice(0, TETO_LISTA),
           },
         ],
       }

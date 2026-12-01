@@ -1107,7 +1107,12 @@ function Resumo({
                     ? AMBAR
                     : VERMELHO
             }
-            detalhe={n.base_aderencia ? `${n.base_aderencia} concluídas` : ''}
+            /* RÓTULO CORRIGIDO (30/11/2026, DONA): dizia "N concluídas", mas a
+               base da aderência NÃO é o total de concluídas — é o que já tem
+               sentença: fechadas com prazo e data + abertas com prazo vencido.
+               Chamar 443 de "concluídas" quando 121 dessas ainda estão abertas
+               era mentira de leitura, do mesmo tipo que o percentual inflado. */
+            detalhe={n.base_aderencia ? `${n.base_aderencia} com prazo decidido` : ''}
           />
         </section>
       ) : null}

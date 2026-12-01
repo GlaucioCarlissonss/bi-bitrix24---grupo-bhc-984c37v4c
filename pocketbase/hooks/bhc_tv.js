@@ -547,7 +547,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
   var assinatura =
     grupos.join(',') +
-    '|v81|' +
+    '|v82|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0') +
@@ -586,7 +586,17 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   if (!conjunto) {
     var abertasRs = []
     try {
-      abertasRs = ler('bhc_tarefas', 'aberta = true && removida != true', [
+      /* FILTRO QUE CUSTAVA 23 SEGUNDOS E NÃO FILTRAVA NADA — 01/12/2026 (DONA)
+         Medido: `aberta=true` responde em 0,03 s; `aberta=true && removida!=true`
+         levava 23 s e devolvia EXATAMENTE o mesmo total (3.699). A causa é que
+         `removida` não tem índice: o PocketBase varre a tabela inteira para
+         comparar. E medindo a base, `removida=true` tem ZERO registros — ou seja,
+         o filtro nunca excluiu nada, só custava tempo. Como a varredura de 13,5
+         mil linhas acontecia no cache frio, o slide "geral" chegava a 120 s e a
+         TV às vezes desistia de abrir.
+         Se um dia houver tarefa removida de verdade, o lugar de excluí-la é a
+         ingestão (marcar e apagar), não uma varredura a cada requisição. */
+      abertasRs = ler('bhc_tarefas', 'aberta = true', [
         'id_bitrix',
         'projeto_group_id',
         'titulo',
@@ -617,6 +627,8 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
          resultado era 22 fechadas onde o Bitrix tem 23 — a margem caía de um dia
          para o outro. Usar o mesmo formato do campo elimina a ambiguidade. */
       var corte7 = isoDe(agora - 7 * 86400000)
+      /* mesmo motivo do filtro de abertas: sem tocar em `removida` (sem índice,
+         custava dezenas de segundos por chamada). */
       var fechRs = ler('bhc_tarefas', 'aberta = false && fechada_em >= "' + corte7 + '"', [
         'projeto_group_id',
         'status',

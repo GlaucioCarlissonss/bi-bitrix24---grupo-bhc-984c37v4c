@@ -8,7 +8,11 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   var TETO_COLUNA = 800 // itens por coluna de kanban (maior coluna hoje: 302)
   var TETO_LISTA = 400
   var TETO_CARGA_GRAFICO = 8
-  var CACHE_MS = 30000
+  /* 01/12/2026 (DONA): eram 30 s. O refresco dos números não ganha nada em ser
+     mais rápido que isso — o incremental grava de minuto em minuto e a versão do
+     dado (versaoDado) já invalida o cache quando muda de verdade. Com 30 s, o
+     cache quase nunca era aproveitado e cada visitante pagava a varredura. */
+  var CACHE_MS = 120000
   var MASCARA_MAX = 28
 
   var TEMPLATES = {
@@ -520,14 +524,37 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   } catch (errVs) {
     versaoSerie = 0
   }
+  /* VERSÃO DO DADO — 01/12/2026 (DONA)
+     Defeito medido: o slide "geral" levava de 12 s a 120 s (uma chamada estourou
+     o tempo e não voltou). Causa: o incremental grava tarefa A CADA MINUTO, e o
+     cache era invalidado por `updated` de tarefa — então a cada 60 s alguém
+     pagava a varredura inteira de 13,5 mil linhas, TRÊS vezes (abertas,
+     fechadas de 7 dias e fechadas do mês).
+     Agora a invalidação usa uma marca GROSSA: o maior `updated` arredondado para
+     baixo em múltiplos de QUANTUM_MS. O número continua sendo recalculado quando
+     o dado muda de verdade, mas não a cada tarefa que o incremental toca.
+     O cache serve por CACHE_MS; a marca só decide se ele ainda vale. */
+  var QUANTUM_MS = 5 * 60 * 1000
+  var versaoDado = 0
+  try {
+    var amostraTar = $app.findRecordsByFilter('bhc_tarefas', '', '-updated', 1, 0)
+    if (amostraTar.length) {
+      var msTar = msDe(amostraTar[0].getString('updated'))
+      if (msTar !== null) versaoDado = Math.floor(msTar / QUANTUM_MS)
+    }
+  } catch (errVd) {
+    versaoDado = 0
+  }
   var assinatura =
     grupos.join(',') +
-    '|v79|' +
+    '|v81|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0') +
     '|s' +
-    versaoSerie
+    versaoSerie +
+    '|d' +
+    versaoDado
   function pedidoDeAssinatura(mapa, gs) {
     var out = []
     for (var i = 0; i < gs.length; i++)

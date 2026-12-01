@@ -452,6 +452,10 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     // só existia isso. Os cortes de 22 e 8 são de layout do cliente; aqui o
     // servidor diz o TETO REAL de itens que pode entregar.
     limites: { gantt: TETO_GANTT, coluna: TETO_COLUNA, lista: TETO_LISTA },
+    // GRUPOS DO PAINEL (30/11/2026, DONA): a tela escreve "N projeto(s) neste
+    // painel" lendo `dados.grupos.length`, mas o servidor nunca mandava esse
+    // campo — o cabeçalho mostrava "0 projeto(s)" com o painel cheio de dado.
+    grupos: grupos,
     gerado_em: isoDe(agora),
     coletado_em: isoDe(coletadoMs),
   }
@@ -518,7 +522,7 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
   }
   var assinatura =
     grupos.join(',') +
-    '|v78|' +
+    '|v79|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0') +
@@ -1523,6 +1527,9 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
     ok: true,
     vazio: false,
     painel: meta.painel,
+    // o cabeçalho da TV lê `dados.grupos` em TODA resposta, não só no
+    // manifesto: sem isto o slide lia undefined e escrevia "0 projeto(s)".
+    grupos: grupos,
     segundos_slide: segundos,
     templates: mapaTemplates,
     templates_validos: ORDEM_TEMPLATES,

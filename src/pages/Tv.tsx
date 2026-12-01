@@ -527,10 +527,23 @@ export default function Tv() {
       if (chaves.length) {
         // 2) um pedido por slide, EM PARALELO, allSettled: um slide fora do ar
         //    não pode derrubar os outros do rodízio
+        /* TIMEOUT POR SLIDE (01/12/2026, DONA)
+           Defeito medido pelo bot Sistemas: o ciclo espera TODOS os slides sem
+           prazo. Um slide lento (o backend chegou a 100 s numa chamada fria)
+           segurava a atualização inteira, e o banner vermelho acusava o slide
+           errado — o que falhou foi o tempo, não aquele slide.
+           Com 15 s por pedido, um slide travado conta falha e o rodízio segue. */
         const respostas = await Promise.allSettled(
-          chaves.map((c) =>
-            pb.send(`/backend/v1/bhc-tv?${q}&slide=${encodeURIComponent(c)}`, { method: 'GET' }),
-          ),
+          chaves.map((c) => {
+            const ctl = new AbortController()
+            const t = setTimeout(() => ctl.abort(), 15000)
+            return pb
+              .send(`/backend/v1/bhc-tv?${q}&slide=${encodeURIComponent(c)}`, {
+                method: 'GET',
+                signal: ctl.signal,
+              })
+              .finally(() => clearTimeout(t))
+          }),
         )
         if (!vivo.current) return
         respostas.forEach((r, i) => {
@@ -551,7 +564,16 @@ export default function Tv() {
         setMotivoTexto(err?.response?.mensagem || err?.data?.mensagem || '')
         return
       }
-      if (status === 503 && (motivo === 'sem_chave' || motivo === '')) {
+      /* 503 SÓ PARA A TELA QUANDO O SERVIDOR DIZ O MOTIVO (01/12/2026, DONA)
+         Defeito medido pelo bot Sistemas: o proxy da plataforma devolve 503/502
+         num reinício, SEM `motivo` no corpo. A condição antiga aceitava
+         `motivo === ''` e parava a parede para sempre — a TV ficava escrito
+         "modo TV não ativado" até alguém apertar F5 na sala. Naquela semana o
+         proxy devolveu 502/504 com frequência; faltava pouco para travar em
+         produção. Agora só para quando o PRÓPRIO servidor recusa e explica
+         (`sem_chave`, `inativo`, `invalida`); 503 sem motivo é tratado como
+         instabilidade passageira: conta falha e tenta de novo em 10 s. */
+      if (status === 503 && motivo !== '' && motivo !== 'ok') {
         parar.current = true
         setMotivoChave('servidor')
         return

@@ -155,6 +155,26 @@ routerAdd('GET', '/backend/v1/bhc-incremental', (e) => {
     }
   }
 
+  /* MARCA DE FRESCOR (01/12/2026, DONA)
+     A TV tira `coletado_em` do bhc_sync_log, que só a carga COMPLETA escrevia.
+     Resultado: o painel dizia "tela leu há 41 min" com o dado gravado 8 s antes
+     — o incremental rodava a cada minuto e ninguém ficava sabendo. Agora toda
+     execução do incremental atualiza um registro próprio no log, e a etiqueta
+     passa a refletir a última escrita real. */
+  try {
+    var achLog = $app.findRecordsByFilter('bhc_sync_log', 'gatilho = "incremental"', '', 1, 0)
+    var regLog = achLog.length
+      ? achLog[0]
+      : new Record($app.findCollectionByNameOrId('bhc_sync_log'))
+    regLog.set('gatilho', 'incremental')
+    regLog.set('status', 'ok')
+    regLog.set('iniciado_em', new Date().toISOString().replace('T', ' '))
+    regLog.set('terminado_em', new Date().toISOString().replace('T', ' '))
+    regLog.set('tarefas_lidas', tarefas.length)
+    regLog.set('mensagem', 'incremental ' + minutos + ' min: ' + gravadas + ' gravadas')
+    $app.save(regLog)
+  } catch (errLog) {}
+
   $app
     .logger()
     .info(

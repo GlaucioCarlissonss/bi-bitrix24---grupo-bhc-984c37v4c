@@ -534,27 +534,24 @@ routerAdd('GET', '/backend/v1/bhc-tv', (e) => {
      baixo em múltiplos de QUANTUM_MS. O número continua sendo recalculado quando
      o dado muda de verdade, mas não a cada tarefa que o incremental toca.
      O cache serve por CACHE_MS; a marca só decide se ele ainda vale. */
-  var QUANTUM_MS = 5 * 60 * 1000
-  var versaoDado = 0
-  try {
-    var amostraTar = $app.findRecordsByFilter('bhc_tarefas', '', '-updated', 1, 0)
-    if (amostraTar.length) {
-      var msTar = msDe(amostraTar[0].getString('updated'))
-      if (msTar !== null) versaoDado = Math.floor(msTar / QUANTUM_MS)
-    }
-  } catch (errVd) {
-    versaoDado = 0
-  }
+  /* NÃO ordenar bhc_tarefas por `updated` (01/12/2026, DONA).
+     Medido: a coluna `updated` não tem índice e ordenar 13,5 mil linhas levava a
+     requisição a 120 s — foi isso que impedia a TV de abrir. O `updated` do
+     cache continua vindo de graça: o hook do incremental apaga o bhc_tv_cache e
+     o sync diário grava. A idade do dado vem do bhc_sync_log abaixo. */
+  /* O incremental apaga bhc_tv_cache a cada execução; isso já invalida o cache.
+     A marca abaixo só precisa refletir a última vez que o SYNC escreveu. */
+  var versaoDadoCache = 0
   var assinatura =
     grupos.join(',') +
-    '|v82|' +
+    '|v83|' +
     pedidoDeAssinatura(mapaTemplates, grupos) +
     '|' +
     (telaPrivada ? '1' : '0') +
     '|s' +
     versaoSerie +
     '|d' +
-    versaoDado
+    versaoDadoCache
   function pedidoDeAssinatura(mapa, gs) {
     var out = []
     for (var i = 0; i < gs.length; i++)

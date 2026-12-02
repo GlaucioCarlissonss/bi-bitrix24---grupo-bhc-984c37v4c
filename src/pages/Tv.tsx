@@ -1291,7 +1291,7 @@ function Resumo({
             {(dados.serie_semanal || []).length ? (
               <BarrasSemanais
                 semanas={dados.serie_semanal || []}
-                total={dados.total_recorte || dados.total || 0}
+                total={dados.total_recorte || 0}
                 abertas={dados.numeros ? dados.numeros.abertas : null}
               />
             ) : (
@@ -1535,7 +1535,98 @@ function BarrasSemanais({
         <span className="text-slate-600">
           3 meses · {n} semanas · fila aberta hoje: {abertas === null ? '—' : abertas}
         </span>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: AMBAR,
+            }}
+          />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            abertas {somaA}
+          </span>
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: VERDE,
+            }}
+          />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            fechadas {somaF}
+          </span>
+        </span>
+        <span className="shrink-0 text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
+          {itens[0].dia} a {itens[itens.length - 1].dia}
+        </span>
       </div>
+    </div>
+  )
+}
+
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()
+  return (
+    <div
+      key={`${it.id}-${i}`}
+      className="flex min-w-0 shrink-0 items-center border-b border-slate-800/70"
+      style={{ gap: '0.45vw', paddingTop: '0.44vh', paddingBottom: '0.44vh' }}
+    >
+      <span
+        className="shrink-0 text-right font-bold tabular-nums"
+        style={{ width: '1.7em', fontSize: fs(1.5, 0.62, 1.02), color: tom }}
+      >
+        {i + 1}
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        style={{ fontSize: fs(1.55, 0.66, 1.08) }}
+        title={`#${it.id} ${titulo || 'sem descrição'}`}
+      >
+        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+        {titulo ? (
+          <span className="text-slate-200">{titulo}</span>
+        ) : (
+          <span className="italic text-slate-500">sem descrição</span>
+        )}
+      </span>
+      <span
+        className="shrink-0 truncate text-slate-500"
+        style={{ width: '22%', fontSize: fs(1.4, 0.58, 0.98) }}
+        title={it.resp}
+      >
+        {it.resp}
+      </span>
+      <span
+        className="shrink-0 text-right font-semibold tabular-nums"
+        style={{
+          width: '5.4em',
+          fontSize: fs(1.4, 0.58, 0.98),
+          color: atraso ? VERMELHO : '#64748b',
+        }}
+      >
+        {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
+      </span>
     </div>
   )
 }
@@ -1767,21 +1858,31 @@ function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; di
       {/* DATAS DA SÉRIE (relato 16/12): `justify-between` com `truncate`
           sobrepunha as datas quando a coleta passava de 4 pontos. Grade de
           colunas iguais (uma por ponto), fonte que desce com a quantidade e
-          `title` com a data inteira. */}
+          `title` com a data inteira.
+          INTERVALO CALCULADO (relato 16/12, 2ª rodada): quando a coleta tem
+          muitos pontos, uma coluna por data vira colisão de texto — o passo
+          salta `de` em `de` rótulos (sempre incluindo o último) e a coluna
+          pulada fica vazia, preservando o alinhamento com o ponto do gráfico. */}
       <div
         className="grid w-full shrink-0"
         style={{ gridTemplateColumns: `repeat(${itens.length}, minmax(0, 1fr))` }}
       >
-        {itens.map((i, idx) => (
-          <span
-            key={`${i.data}-${idx}`}
-            title={i.data}
-            className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center tabular-nums text-slate-500"
-            style={{ fontSize: itens.length > 6 ? fs(1.2, 0.5, 0.86) : fs(1.5, 0.6, 1.05) }}
-          >
-            {i.data}
-          </span>
-        ))}
+        {(() => {
+          const passo = Math.max(1, Math.ceil(itens.length / 8))
+          return itens.map((i, idx) => {
+            const exibe = idx % passo === 0 || idx === itens.length - 1
+            return (
+              <span
+                key={`${i.data}-${idx}`}
+                title={i.data}
+                className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center tabular-nums text-slate-500"
+                style={{ fontSize: itens.length > 6 ? fs(1.2, 0.5, 0.86) : fs(1.5, 0.6, 1.05) }}
+              >
+                {exibe ? i.data : ''}
+              </span>
+            )
+          })
+        })()}
       </div>
     </div>
   )
@@ -2411,7 +2512,200 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   </span>
                 ) : null}
               </Rolagem>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: AMBAR,
+            }}
+          />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            abertas {somaA}
+          </span>
+          <span
+            className="shrink-0 rounded-sm"
+            style={{
+              width: '1vh',
+              height: '1vh',
+              minWidth: 7,
+              minHeight: 7,
+              backgroundColor: VERDE,
+            }}
+          />
+          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
+            fechadas {somaF}
+          </span>
+        </span>
+        <span className="shrink-0 text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
+          {itens[0].dia} a {itens[itens.length - 1].dia}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()
+  return (
+    <div
+      key={`${it.id}-${i}`}
+      className="flex min-w-0 shrink-0 items-center border-b border-slate-800/70"
+      style={{ gap: '0.45vw', paddingTop: '0.44vh', paddingBottom: '0.44vh' }}
+    >
+      <span
+        className="shrink-0 text-right font-bold tabular-nums"
+        style={{ width: '1.7em', fontSize: fs(1.5, 0.62, 1.02), color: tom }}
+      >
+        {i + 1}
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        style={{ fontSize: fs(1.55, 0.66, 1.08) }}
+        title={`#${it.id} ${titulo || 'sem descrição'}`}
+      >
+        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+        {titulo ? (
+          <span className="text-slate-200">{titulo}</span>
+        ) : (
+          <span className="italic text-slate-500">sem descrição</span>
+        )}
+      </span>
+      <span
+        className="shrink-0 truncate text-slate-500"
+        style={{ width: '22%', fontSize: fs(1.4, 0.58, 0.98) }}
+        title={it.resp}
+      >
+        {it.resp}
+      </span>
+      <span
+        className="shrink-0 text-right font-semibold tabular-nums"
+        style={{
+          width: '5.4em',
+          fontSize: fs(1.4, 0.58, 0.98),
+          color: atraso ? VERMELHO : '#64748b',
+        }}
+      >
+        {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
+      </span>
+    </div>
+  )
+}
+
+function ListaSlide({ dados }: { dados: Agregados }) {
+  const l = dados.lista
+  if (!l) return <SemPayload nome="Lista" />
+  if (!l.itens.length) {
+    return (
+      <VazioDoTemplate
+        titulo="Nenhuma tarefa em aberto"
+        texto="A coleta rodou e este projeto não tem fila agora."
+      />
+    )
+  }
+  /* O servidor manda as FILAS em `filas` (não `colunas`), e cada fila pode vir
+   * SEM `itens` — a lista é montada por fila no payload, e uma fila vazia sai
+   * sem o campo. Callar `.map` em `undefined` derrubava o slide inteiro (era a
+   * página em branco de 27/11/2026). Todo item é normalizado aqui: `itens`
+   * sempre array. */
+  const filasRecebidas = (l.filas && l.filas.length ? l.filas : l.colunas) || []
+  const colunas: ColunaLista[] = (
+    filasRecebidas.length
+      ? filasRecebidas.map((c) => ({ ...c, itens: Array.isArray(c.itens) ? c.itens : [] }))
+      : [
+          {
+            chave: 'todas',
+            rotulo: 'Todas',
+            total: l.total,
+            itens: Array.isArray(l.itens) ? l.itens : [],
+          },
+        ]
+  ).filter((c) => c.total > 0)
+  const tomDe = (chave: string) =>
+    chave === 'atrasados'
+      ? VERMELHO
+      : chave === 'proximos'
+        ? AMBAR
+        : chave === 'sem_prazo'
+          ? '#94a3b8'
+          : VERDE
+  return (
+    <>
+      <Legenda
+        esquerda="Todas as tarefas em aberto · filas por prazo · rolagem automática"
+        direita={
+          l.restantes > 0
+            ? `${l.itens.length} de ${l.total} · +${l.restantes} não listadas`
+            : `${l.total} em aberto`
+        }
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
+        {colunas.map((col) => {
+          const tom = tomDe(col.chave)
+          const itensDaFila = Array.isArray(col.itens) ? col.itens : []
+          return (
+            <section
+              key={col.chave}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-900/60"
+              style={{ borderColor: tom, padding: '0.7vh 0.55vw' }}
+            >
+              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.4vw]">
+                <span
+                  className="min-w-0 truncate font-bold uppercase"
+                  style={{ fontSize: fs(1.65, 0.7, 1.15), letterSpacing: '0.04em', color: tom }}
+                  title={col.nota ? `${rotuloDaColuna(col)} — ${col.nota}` : rotuloDaColuna(col)}
+                >
+                  {rotuloDaColuna(col)}
+                </span>
+                <span
+                  className="shrink-0 font-extrabold leading-none tabular-nums"
+                  style={{ fontSize: fs(3.1, 1.1, 2.1), color: tom }}
+                >
+                  {col.total}
+                </span>
+              </div>
+              {/* a rolagem é por coluna: cada fila sobe no seu ritmo, e uma fila
+                  curta não fica parada esperando a longa */}
+              <Rolagem
+                className="mt-[0.35vh] flex-1"
+                versao={col.total + dados.total_recorte}
+                passoPx={undefined}
+              >
+                {itensDaFila.map((it, i) => itemLista(it, i, tom))}
+              </Rolagem>
+              {itensDaFila.length < col.total ? (
+                <span
+                  className="min-w-0 shrink-0 truncate font-semibold text-slate-400"
+                  style={{ fontSize: fs(1.35, 0.6, 0.95) }}
+                >
+                  +{col.total - col.itens.length} nesta fila
+                </span>
+              ) : null}
             </section>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function SemPayload({ nome }: { nome: string }) {
           )
         })}
       </div>
@@ -2765,19 +3059,34 @@ function BarrasDia({
           </div>
         ))}
       </div>
-      <div className="flex min-w-0 shrink-0 items-center justify-between">
-        <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
-          {itens[0].dia}
-        </span>
-        <span
-          className="shrink-0 font-semibold tabular-nums text-slate-400"
-          style={{ fontSize: fs(1.5, 0.6, 1) }}
-        >
-          {total} em 14 dias
-        </span>
-        <span className="truncate text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
-          {itens[itens.length - 1].dia}
-        </span>
+      {/* FAIXA DE DATAS POR COLUNA (relato 16/12): antes a faixa era uma linha
+          `justify-between` com só a primeira e a última data — as barras do
+          meio ficavam sem dia. Grade com UMA coluna por dia (a mesma largura da
+          coluna de barras), degrau de fonte quando há muitos dias, `title` com
+          o dia inteiro e um passo calculado quando 14 colunas não têm espaço
+          para texto em todas. O contador "N em 14 dias" vai para cima, no
+          título do card, e a linha fica só com datas. */}
+      <div
+        className="grid w-full shrink-0"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, itens.length)}, minmax(0, 1fr))` }}
+      >
+        {(() => {
+          const dias = itens.length
+          const passo = Math.max(1, Math.ceil(dias / 7))
+          return itens.map((i, idx) => {
+            const exibe = idx % passo === 0 || idx === dias - 1
+            return (
+              <span
+                key={`d-${i.dia}-${idx}`}
+                title={i.dia}
+                className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center tabular-nums text-slate-500"
+                style={{ fontSize: dias > 10 ? fs(1.05, 0.45, 0.78) : fs(1.2, 0.5, 0.86) }}
+              >
+                {exibe ? i.dia : ''}
+              </span>
+            )
+          })
+        })()}
       </div>
     </div>
   )
@@ -2826,6 +3135,326 @@ function BarrasMes({ itens }: { itens: { dia: string; abertas: number; fechadas:
           </div>
         ))}
       </div>
+      {/* RODAPÉ SEM DATE TRUNCADA (relato 16/12): o intervalo "dd/mm a dd/mm"
+          ficava no MESMO flex que a legenda e o `truncate` cortava a data final
+          em tela estreita. A legenda fica na linha de cima (flex-wrap, sem
+          competir) e o rodapé fica SÓ com o intervalo completo, centrado. */}
+      <div
+        className="flex w-full shrink-0 flex-wrap items-center justify-center gap-x-[1.2vw] text-slate-400"
+        style={{ fontSize: fs(1.4, 0.58, 0.95) }}
+      >
+        <span className="flex shrink-0 items-center gap-[0.4vw]">
+          <span
+            className="inline-block shrink-0 rounded-sm"
+            style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: AMBAR }}
+          />
+          abertas {somaA}
+        </span>
+        <span className="flex shrink-0 items-center gap-[0.4vw]">
+          <span
+            className="inline-block shrink-0 rounded-sm"
+            style={{ width: '1vh', height: '1vh', minWidth: 7, minHeight: 7, backgroundColor: VERDE }}
+          />
+          fechadas {somaF}
+        </span>
+        <span className="shrink-0 tabular-nums text-slate-500">
+          {itens[0].dia} a {itens[itens.length - 1].dia}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()
+  return (
+    <div
+      key={`${it.id}-${i}`}
+      className="flex min-w-0 shrink-0 items-center border-b border-slate-800/70"
+      style={{ gap: '0.45vw', paddingTop: '0.44vh', paddingBottom: '0.44vh' }}
+    >
+      <span
+        className="shrink-0 text-right font-bold tabular-nums"
+        style={{ width: '1.7em', fontSize: fs(1.5, 0.62, 1.02), color: tom }}
+      >
+        {i + 1}
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        style={{ fontSize: fs(1.55, 0.66, 1.08) }}
+        title={`#${it.id} ${titulo || 'sem descrição'}`}
+      >
+        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+        {titulo ? (
+          <span className="text-slate-200">{titulo}</span>
+        ) : (
+          <span className="italic text-slate-500">sem descrição</span>
+        )}
+      </span>
+      <span
+        className="shrink-0 truncate text-slate-500"
+        style={{ width: '22%', fontSize: fs(1.4, 0.58, 0.98) }}
+        title={it.resp}
+      >
+        {it.resp}
+      </span>
+      <span
+        className="shrink-0 text-right font-semibold tabular-nums"
+        style={{
+          width: '5.4em',
+          fontSize: fs(1.4, 0.58, 0.98),
+          color: atraso ? VERMELHO : '#64748b',
+        }}
+      >
+        {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
+      </span>
+    </div>
+  )
+}
+
+function ListaSlide({ dados }: { dados: Agregados }) {
+  const l = dados.lista
+  if (!l) return <SemPayload nome="Lista" />
+  if (!l.itens.length) {
+    return (
+      <VazioDoTemplate
+        titulo="Nenhuma tarefa em aberto"
+        texto="A coleta rodou e este projeto não tem fila agora."
+      />
+    )
+  }
+  /* O servidor manda as FILAS em `filas` (não `colunas`), e cada fila pode vir
+   * SEM `itens` — a lista é montada por fila no payload, e uma fila vazia sai
+   * sem o campo. Callar `.map` em `undefined` derrubava o slide inteiro (era a
+   * página em branco de 27/11/2026). Todo item é normalizado aqui: `itens`
+   * sempre array. */
+  const filasRecebidas = (l.filas && l.filas.length ? l.filas : l.colunas) || []
+  const colunas: ColunaLista[] = (
+    filasRecebidas.length
+      ? filasRecebidas.map((c) => ({ ...c, itens: Array.isArray(c.itens) ? c.itens : [] }))
+      : [
+          {
+            chave: 'todas',
+            rotulo: 'Todas',
+            total: l.total,
+            itens: Array.isArray(l.itens) ? l.itens : [],
+          },
+        ]
+  ).filter((c) => c.total > 0)
+  const tomDe = (chave: string) =>
+    chave === 'atrasados'
+      ? VERMELHO
+      : chave === 'proximos'
+        ? AMBAR
+        : chave === 'sem_prazo'
+          ? '#94a3b8'
+          : VERDE
+  return (
+    <>
+      <Legenda
+        esquerda="Todas as tarefas em aberto · filas por prazo · rolagem automática"
+        direita={
+          l.restantes > 0
+            ? `${l.itens.length} de ${l.total} · +${l.restantes} não listadas`
+            : `${l.total} em aberto`
+        }
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
+        {colunas.map((col) => {
+          const tom = tomDe(col.chave)
+          const itensDaFila = Array.isArray(col.itens) ? col.itens : []
+          return (
+            <section
+              key={col.chave}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-900/60"
+              style={{ borderColor: tom, padding: '0.7vh 0.55vw' }}
+            >
+              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.4vw]">
+                <span
+                  className="min-w-0 truncate font-bold uppercase"
+                  style={{ fontSize: fs(1.65, 0.7, 1.15), letterSpacing: '0.04em', color: tom }}
+                  title={col.nota ? `${rotuloDaColuna(col)} — ${col.nota}` : rotuloDaColuna(col)}
+                >
+                  {rotuloDaColuna(col)}
+                </span>
+                <span
+                  className="shrink-0 font-extrabold leading-none tabular-nums"
+                  style={{ fontSize: fs(3.1, 1.1, 2.1), color: tom }}
+                >
+                  {col.total}
+                </span>
+              </div>
+              {/* a rolagem é por coluna: cada fila sobe no seu ritmo, e uma fila
+                  curta não fica parada esperando a longa */}
+              <Rolagem
+                className="mt-[0.35vh] flex-1"
+                versao={col.total + dados.total_recorte}
+                passoPx={undefined}
+              >
+                {itensDaFila.map((it, i) => itemLista(it, i, tom))}
+              </Rolagem>
+              {itensDaFila.length < col.total ? (
+                <span
+                  className="min-w-0 shrink-0 truncate font-semibold text-slate-400"
+                  style={{ fontSize: fs(1.35, 0.6, 0.95) }}
+                >
+                  +{col.total - col.itens.length} nesta fila
+                </span>
+              ) : null}
+            </section>
+
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()
+  return (
+    <div
+      key={`${it.id}-${i}`}
+      className="flex min-w-0 shrink-0 items-center border-b border-slate-800/70"
+      style={{ gap: '0.45vw', paddingTop: '0.44vh', paddingBottom: '0.44vh' }}
+    >
+      <span
+        className="shrink-0 text-right font-bold tabular-nums"
+        style={{ width: '1.7em', fontSize: fs(1.5, 0.62, 1.02), color: tom }}
+      >
+        {i + 1}
+      </span>
+      <span
+        className="min-w-0 flex-1 truncate"
+        style={{ fontSize: fs(1.55, 0.66, 1.08) }}
+        title={`#${it.id} ${titulo || 'sem descrição'}`}
+      >
+        <span className="font-mono text-slate-500">#{it.id}</span>{' '}
+        {titulo ? (
+          <span className="text-slate-200">{titulo}</span>
+        ) : (
+          <span className="italic text-slate-500">sem descrição</span>
+        )}
+      </span>
+      <span
+        className="shrink-0 truncate text-slate-500"
+        style={{ width: '22%', fontSize: fs(1.4, 0.58, 0.98) }}
+        title={it.resp}
+      >
+        {it.resp}
+      </span>
+      <span
+        className="shrink-0 text-right font-semibold tabular-nums"
+        style={{
+          width: '5.4em',
+          fontSize: fs(1.4, 0.58, 0.98),
+          color: atraso ? VERMELHO : '#64748b',
+        }}
+      >
+        {it.prazo ? `prazo ${it.prazo}` : 'sem prazo'}
+      </span>
+    </div>
+  )
+}
+
+function ListaSlide({ dados }: { dados: Agregados }) {
+  const l = dados.lista
+  if (!l) return <SemPayload nome="Lista" />
+  if (!l.itens.length) {
+    return (
+      <VazioDoTemplate
+        titulo="Nenhuma tarefa em aberto"
+        texto="A coleta rodou e este projeto não tem fila agora."
+      />
+    )
+  }
+  /* O servidor manda as FILAS em `filas` (não `colunas`), e cada fila pode vir
+   * SEM `itens` — a lista é montada por fila no payload, e uma fila vazia sai
+   * sem o campo. Callar `.map` em `undefined` derrubava o slide inteiro (era a
+   * página em branco de 27/11/2026). Todo item é normalizado aqui: `itens`
+   * sempre array. */
+  const filasRecebidas = (l.filas && l.filas.length ? l.filas : l.colunas) || []
+  const colunas: ColunaLista[] = (
+    filasRecebidas.length
+      ? filasRecebidas.map((c) => ({ ...c, itens: Array.isArray(c.itens) ? c.itens : [] }))
+      : [
+          {
+            chave: 'todas',
+            rotulo: 'Todas',
+            total: l.total,
+            itens: Array.isArray(l.itens) ? l.itens : [],
+          },
+        ]
+  ).filter((c) => c.total > 0)
+  const tomDe = (chave: string) =>
+    chave === 'atrasados'
+      ? VERMELHO
+      : chave === 'proximos'
+        ? AMBAR
+        : chave === 'sem_prazo'
+          ? '#94a3b8'
+          : VERDE
+  return (
+    <>
+      <Legenda
+        esquerda="Todas as tarefas em aberto · filas por prazo · rolagem automática"
+        direita={
+          l.restantes > 0
+            ? `${l.itens.length} de ${l.total} · +${l.restantes} não listadas`
+            : `${l.total} em aberto`
+        }
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden" style={{ gap: '0.7vw' }}>
+        {colunas.map((col) => {
+          const tom = tomDe(col.chave)
+          const itensDaFila = Array.isArray(col.itens) ? col.itens : []
+          return (
+            <section
+              key={col.chave}
+              className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-slate-900/60"
+              style={{ borderColor: tom, padding: '0.7vh 0.55vw' }}
+            >
+              <div className="flex min-w-0 shrink-0 items-baseline justify-between gap-[0.4vw]">
+                <span
+                  className="min-w-0 truncate font-bold uppercase"
+                  style={{ fontSize: fs(1.65, 0.7, 1.15), letterSpacing: '0.04em', color: tom }}
+                  title={col.nota ? `${rotuloDaColuna(col)} — ${col.nota}` : rotuloDaColuna(col)}
+                >
+                  {rotuloDaColuna(col)}
+                </span>
+                <span
+                  className="shrink-0 font-extrabold leading-none tabular-nums"
+                  style={{ fontSize: fs(3.1, 1.1, 2.1), color: tom }}
+                >
+                  {col.total}
+                </span>
+              </div>
+              {/* a rolagem é por coluna: cada fila sobe no seu ritmo, e uma fila
+                  curta não fica parada esperando a longa */}
+              <Rolagem
+                className="mt-[0.35vh] flex-1"
+                versao={col.total + dados.total_recorte}
+                passoPx={undefined}
+              >
+                {itensDaFila.map((it, i) => itemLista(it, i, tom))}
+              </Rolagem>
+              {itensDaFila.length < col.total ? (
+                <span
+                  className="min-w-0 shrink-0 truncate font-semibold text-slate-400"
+                  style={{ fontSize: fs(1.35, 0.6, 0.95) }}
+                >
+                  +{col.total - col.itens.length} nesta fila
+                </span>
+              ) : null}
+            </section>
+=======
       <div className="flex min-w-0 shrink-0 items-center justify-between">
         <span className="flex min-w-0 items-center gap-2">
           <span

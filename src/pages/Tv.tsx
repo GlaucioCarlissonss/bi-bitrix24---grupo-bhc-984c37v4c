@@ -1373,9 +1373,15 @@ function BarrasSemanais({
         <Celula rotulo="Criadas" valor={somaC} cor="#38bdf8" detalhe={`em ${n} semanas`} />
         <Celula rotulo="Resolvidas" valor={somaF} cor="#34d399" detalhe={`no mesmo período`} />
       </div>
+      {/* ENQUADRAMENTO DA FAIXA DE DATAS (relato 16/12): o wrapper era
+          `shrink-0` com altura fixa — quando o card ficava curto, o flex
+          empurrava a faixa de datas para fora e o `overflow-hidden` do card
+          cortava exatamente as datas de cada barra. Agora o desenho é `flex-1`
+          (cede altura antes de cortar vizinho) com piso de 72 px, e a faixa de
+          datas é `shrink-0`: ela SEMPRE tem espaço. */}
       <div
-        className="relative min-h-0 w-full shrink-0"
-        style={{ height: ALTURA_GRAFICO, minHeight: '96px' }}
+        className="relative min-h-0 w-full flex-1"
+        style={{ height: ALTURA_GRAFICO, minHeight: '72px' }}
       >
         <svg
           className="absolute inset-0 h-full w-full"
@@ -1475,13 +1481,21 @@ function BarrasSemanais({
         })}
       </div>
       {/* RÓTULO dd/mm EM TODAS AS BARRAS (tarefa da DONA): antes só a primeira e
-          a última semana tinham data, e a janela podia começar em qualquer mês. */}
-      <div className="flex w-full shrink-0 items-start" style={{ gap: 0 }}>
+          a última semana tinham data, e a janela podia começar em qualquer mês.
+          ENQUADRAMENTO (relato 16/12): grade com UMA coluna por semana (a mesma
+          largura da coluna de barras), fonte que desce um degrau quando há
+          muitas semanas e `title` com o rótulo completo — cada data cabe na
+          própria coluna em vez de o `truncate` cortá-la na metade. */}
+      <div
+        className="grid w-full shrink-0"
+        style={{ gridTemplateColumns: `repeat(${Math.max(1, n)}, minmax(0, 1fr))` }}
+      >
         {semanas.map((s) => (
           <span
             key={`r-${s.chave || s.semana}`}
-            className="min-w-0 flex-1 truncate text-center tabular-nums text-slate-500"
-            style={{ fontSize: fs(1.2, 0.5, 0.86) }}
+            title={s.semana}
+            className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center tabular-nums text-slate-500"
+            style={{ fontSize: n > 10 ? fs(1.05, 0.45, 0.78) : fs(1.2, 0.5, 0.86) }}
           >
             {s.semana}
           </span>
@@ -1750,12 +1764,20 @@ function Serie({ itens, dias }: { itens: { data: string; abertas: number }[]; di
           />
         </svg>
       </div>
-      <div className="flex shrink-0 items-center justify-between">
+      {/* DATAS DA SÉRIE (relato 16/12): `justify-between` com `truncate`
+          sobrepunha as datas quando a coleta passava de 4 pontos. Grade de
+          colunas iguais (uma por ponto), fonte que desce com a quantidade e
+          `title` com a data inteira. */}
+      <div
+        className="grid w-full shrink-0"
+        style={{ gridTemplateColumns: `repeat(${itens.length}, minmax(0, 1fr))` }}
+      >
         {itens.map((i, idx) => (
           <span
             key={`${i.data}-${idx}`}
-            className="truncate text-slate-500"
-            style={{ fontSize: fs(1.5, 0.6, 1.05) }}
+            title={i.data}
+            className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-center tabular-nums text-slate-500"
+            style={{ fontSize: itens.length > 6 ? fs(1.2, 0.5, 0.86) : fs(1.5, 0.6, 1.05) }}
           >
             {i.data}
           </span>

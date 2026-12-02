@@ -44,16 +44,31 @@ routerAdd('POST', '/backend/v1/bhc-reconciliar', (e) => {
   var maxApagar = parseInt(corpo.max_apagar, 10)
   if (isNaN(maxApagar) || maxApagar <= 0) maxApagar = 200
 
+  // MODO PROJETO (02/12/2026, DONA): quando o corpo traz `projeto`, a lista é
+  // a dos vivos DAQUELE projeto e a varredura fica restrita a ele. Sem esta
+  // restrição, a chamada do 331 (≈493 ids) apagaria as outras 13 mil linhas do
+  // BI. O modo global exige o portal inteiro (>= 10.000); o modo projeto exige
+  // pelo menos 10 ids e recusa qualquer varredura fora do group_id.
+  var projeto = parseInt(corpo.projeto, 10)
+  var escopoProjeto = !isNaN(projeto) && projeto > 0
+
   if (!Array.isArray(ids))
     return e.json(400, {
       ok: false,
       mensagem: 'ids_bitrix ausente: é a lista do que existe hoje no Bitrix.',
     })
-  if (lidas < 10000)
+  if (escopoProjeto) {
+    if (lidas < 10)
+      return e.json(400, {
+        ok: false,
+        mensagem: 'Recusado: projeto ' + projeto + ' com lidas=' + lidas + ' (< 10).',
+      })
+  } else if (lidas < 10000) {
     return e.json(400, {
       ok: false,
       mensagem: 'Recusado: lidas=' + lidas + ' (< 10.000). Leitura parcial não apaga nada.',
     })
+  }
   if (ids.length !== lidas)
     return e.json(400, {
       ok: false,
@@ -71,7 +86,15 @@ routerAdd('POST', '/backend/v1/bhc-reconciliar', (e) => {
   var pagina = 0
   try {
     for (;;) {
-      var lote = $app.findRecordsByFilter('bhc_tarefas', '', 'id', 500, pagina * 500, {})
+      var filtroVarredura = escopoProjeto ? 'projeto_group_id = {:g}' : ''
+      var lote = $app.findRecordsByFilter(
+        'bhc_tarefas',
+        filtroVarredura,
+        'id',
+        500,
+        pagina * 500,
+        escopoProjeto ? { g: projeto } : {},
+      )
       for (var k = 0; k < lote.length; k++) {
         var idb = lote[k].getInt('id_bitrix')
         if (!vivos[String(idb)]) candidatos.push(lote[k])

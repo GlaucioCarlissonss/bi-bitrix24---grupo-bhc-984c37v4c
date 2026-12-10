@@ -1535,7 +1535,6 @@ function BarrasSemanais({
         <span className="text-slate-600">
           3 meses · {n} semanas · fila aberta hoje: {abertas === null ? '—' : abertas}
         </span>
-      </div>
       <div className="flex min-w-0 shrink-0 items-center justify-between">
         <span className="flex min-w-0 items-center gap-2">
           <span

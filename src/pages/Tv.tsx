@@ -1,4 +1,241 @@
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+ * Quem define o que a TV mostra é o PAINEL do endereço (?k=<token>), não esta
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+ * Quem define o que a TV mostra é o PAINEL do endereço (?k=<token>), não esta
+=======
 /* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+=======
+
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+=======
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+=======
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+=======
+/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+ * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
+ *
+ * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
+ *  - linha em branco: a máscara de título pode devolver vazio (título que é só
+ *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
+ *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
+ *    e que ele foi mascarado, em vez de ver um buraco;
+ *  - número inventado: sem prazo é "sem prazo", não "0d";
+ *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
+function itemLista(it: ItemTarefa, i: number, tom: string) {
+  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
+  const fila = it.fila_dias
+  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
+=======
+REPLACE
+/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+ *
 =======
 
 =======
@@ -2508,40 +2745,11 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   </span>
                 ) : null}
               </Rolagem>
-      <div className="flex min-w-0 shrink-0 items-center justify-between">
-        <span className="flex min-w-0 items-center gap-2">
-          <span
-            className="shrink-0 rounded-sm"
-            style={{
-              width: '1vh',
-              height: '1vh',
-              minWidth: 7,
-              minHeight: 7,
-              backgroundColor: AMBAR,
-            }}
-          />
-          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
-            abertas {somaA}
-          </span>
-          <span
-            className="shrink-0 rounded-sm"
-            style={{
-              width: '1vh',
-              height: '1vh',
-              minWidth: 7,
-              minHeight: 7,
-              backgroundColor: VERDE,
-            }}
-          />
-          <span className="truncate text-slate-400" style={{ fontSize: fs(1.5, 0.6, 1) }}>
-            fechadas {somaF}
-          </span>
-        </span>
-        <span className="shrink-0 text-slate-500" style={{ fontSize: fs(1.35, 0.55, 0.95) }}>
-          {itens[0].dia} a {itens[itens.length - 1].dia}
-        </span>
+            </section>
+          )
+        })}
       </div>
-    </div>
+    </>
   )
 }
 

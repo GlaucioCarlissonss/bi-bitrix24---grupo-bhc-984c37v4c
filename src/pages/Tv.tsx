@@ -1,19 +1,6 @@
 /* MODO TV — gestão à vista, UM PAINEL POR LINK.
 =======
-/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
- * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
- *
- * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
- *  - linha em branco: a máscara de título pode devolver vazio (título que é só
- *    nome de pessoa). Antes isso virava uma linha com #id e nada ao lado.
- *    Agora o título vazio vira "sem descrição" — o leitor sabe que existe dado
- *    e que ele foi mascarado, em vez de ver um buraco;
- *  - número inventado: sem prazo é "sem prazo", não "0d";
- *  - fila escondida: o contador do topo é o total da FILA, não o que coube. */
-function itemLista(it: ItemTarefa, i: number, tom: string) {
-  const atraso = it.atraso_dias !== null && it.atraso_dias > 0
-  const fila = it.fila_dias
-  const titulo = (it.titulo || '').trim()/* MODO TV — gestão à vista, UM PAINEL POR LINK.
+
 =======
 =======
 /* MODO TV — gestão à vista, UM PAINEL POR LINK.

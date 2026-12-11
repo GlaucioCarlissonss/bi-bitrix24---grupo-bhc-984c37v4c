@@ -1,4 +1,28 @@
-/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+=======
+            </section>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
+          )
+        })}
+      </div>
+=======
+            </section>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function SemPayload({ nome }: { nome: string }) {
+  return (
+    <VazioDoTemplate
+      titulo={`O slide de ${nome} não veio nesta leitura`}
+      texto="A TV tenta de novo em instantes e mantém os outros slides no rodízio."
+    />
+  )
+}/* LISTA EM ESCADA (tarefa da DONA, 26/11/2026): TODAS as abertas, em filas
  * ATRASADOS / PRÓXIMOS A VENCER / NO PRAZO, cada uma rolando sozinha.
  *
  * O que NÃO pode acontecer aqui, e é o que a tarefa cobrou:
@@ -2745,7 +2769,12 @@ function KanbanSlide({ dados }: { dados: Agregados }) {
                   </span>
                 ) : null}
               </Rolagem>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
+=======
             </section>
+      <div className="flex min-w-0 shrink-0 items-center justify-between">
+        <span className="flex min-w-0 items-center gap-2">
           )
         })}
       </div>
@@ -2910,10 +2939,11 @@ function ListaSlide({ dados }: { dados: Agregados }) {
 }
 
 function SemPayload({ nome }: { nome: string }) {
-          )
-        })}
-      </div>
-    </>
+  return (
+    <VazioDoTemplate
+      titulo={`O slide de ${nome} não veio nesta leitura`}
+      texto="A TV tenta de novo em instantes e mantém os outros slides no rodízio."
+    />
   )
 }
 
